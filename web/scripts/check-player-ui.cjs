@@ -233,9 +233,12 @@ console.log('\n[24] 切集必须摘掉上一集的外挂字幕')
   const line = code.slice(code.indexOf('async function switchLine'),
     code.indexOf('async function switchLine') + 1200)
   expect(/detachExternalSub\(\)/.test(line), 'switchLine 里也摘掉')
-  // 但内容要留着——外挂字幕常跨集通用，切集就让人重选太折腾
-  const init = code.slice(code.indexOf('async function initPlayer'),
-    code.indexOf('async function initPlayer') + 2200)
+  // 但内容要留着——外挂字幕常跨集通用，切集就让人重选太折腾。
+  // 按「函数体范围」取而不是写死字符数：initPlayer 里加了注释/逻辑后
+  // 固定窗口会把后面的代码截掉，造成误报。
+  const initStart = code.indexOf('async function initPlayer')
+  const nextFn = code.indexOf('\nasync function ', initStart + 20)
+  const init = code.slice(initStart, nextFn > 0 ? nextFn : initStart + 30000)
   expect(/reattachExternalSub\(\)/.test(init), 'initPlayer 里把字幕重新挂回新流')
 }
 
@@ -460,23 +463,108 @@ console.log('\n[36] 跳过片头片尾不能被排到面板底部')
   const skipAt = panel.indexOf('q-section">跳过片头 / 片尾')
   const subAt = panel.indexOf('q-section">外挂字幕')
   const scaleAt = panel.indexOf('q-section">画面比例')
-  expect(skipAt > 0 && subAt > skipAt, '跳过区排在外挂字幕之前', { skipAt, subAt })
-  expect(skipAt > 0 && scaleAt > skipAt, '跳过区排在画面比例之前', { skipAt, scaleAt })
+  expect(skipAt > 0 && subAt > skipAt, '跳过区排在外挂字幕之前')
+  expect(skipAt > 0 && scaleAt > skipAt, '跳过区排在画面比例之前')
 
-  // 两行紧凑排布：一个 section 标题带两行 .skip-row
   expect((panel.match(/class="skip-row"/g) || []).length === 4,
     '桌面+移动各两行 .skip-row（片头行、片尾行）')
   expect(/只对本剧生效|本剧已有单独设置/.test(panel), '保留作用范围说明')
-  expect(/chip-sm/.test(panel), '同行 chip 用小号样式（否则挤到第二行）')
   expect(!/跳过片头 · 本剧/.test(panel) && !/跳过片尾 · 本剧/.test(panel),
     '不再拆成两个独立 section（原来那样太占高度）')
-
-  // 说明文字与两个操作按钮要能同排，别各占一行
   expect(/q-hint-skip/.test(panel), '跳过区 hint 用 flex 容纳操作按钮')
-  // 只看样式规则本身，忽略注释里提到 :has() 的那句
   const styleOnly = panel.slice(panel.indexOf('<style'))
   const styleNoComment = styleOnly.replace(/\/\*[\s\S]*?\*\//g, '')
   expect(!/:has\(/.test(styleNoComment), '样式里不依赖 :has()（旧 WebView 不支持）')
+}
+
+console.log('\n[37] 跳过按钮必须够大够好点')
+{
+  // 上一版为了塞进可视区把按钮压到 25px 高、12px 字号，
+  // 用户实测反馈「偏小、不太好点」—— 手指约 45px 宽，25px 连一半都不到。
+  // 现在改成分段控件，尺寸必须守住。
+  const panel = readFileSync(
+    path.join(ROOT, 'src/components/player/PlayerSettingsPanel.vue'), 'utf8')
+
+  // 用分段控件而不是散落的小 chip
+  expect(/\.seg-item/.test(panel), '选项用 .seg-item 分段控件')
+  expect(/\.seg-mark/.test(panel), '「标当前」是独立的 .seg-mark 按钮')
+  expect(!/chip-sm/.test(panel), '不再使用 chip-sm 这种压缩样式')
+
+  // 高度：外径 46 = 内容 44 + 上下边框，段内可点 44（iOS HIG 最小值）
+  expect(/\.seg \{[\s\S]{0,400}?height: 46px/.test(panel),
+    '.seg 外径 46px（内容 44 + 边框）')
+  expect(/\.seg-item \{[\s\S]{0,400}?height: 100%/.test(panel),
+    '.seg-item 撑满容器得 44px 可点高度')
+  expect(/\.seg-mark \{[\s\S]{0,300}?height: 46px/.test(panel),
+    '「标当前」与分段条同高，视觉齐平')
+  expect(/box-sizing: border-box/.test(panel), '用 border-box 避免边框叠加错位')
+
+  // 字号：主选项 14px，不能回退到 12
+  expect(/\.seg-item \{[\s\S]{0,500}?font-size: 14px/.test(panel),
+    '主选项字号 14px')
+  expect(/\.m-q-sheet \.seg-item \{[\s\S]{0,120}?font-size: 14px/.test(panel),
+    '移动端也是 14px（实测不裁切）')
+
+  // 次要按钮也不能太小
+  expect(/\.chip-xs \{[\s\S]{0,400}?min-height: 40px/.test(panel),
+    '次要按钮至少 40px 高')
+
+  // 选中态要清晰
+  expect(/\.seg-item\.active \{[\s\S]{0,160}?background: var\(--live\)/.test(panel),
+    '选中态用主题红色填充')
+  expect(/\.seg-item\.active \{[\s\S]{0,200}?font-weight: 600/.test(panel),
+    '选中态加粗')
+}
+
+console.log('\n[38] 失效源站不能变成死路')
+{
+  // 用户实际遇到：点「继续观看」里一条旧记录，得到
+  // 「加载失败 / 站源不存在 · 该站源可能已失效」，页面上只有「重新加载」，
+  // 点了必然再失败 —— 没有任何出口。
+  const home = readFileSync(path.join(ROOT, 'src/views/HomeView.vue'), 'utf8')
+  const hist = readFileSync(path.join(ROOT, 'src/views/HistoryView.vue'), 'utf8')
+  const detail = readFileSync(path.join(ROOT, 'src/views/DetailView.vue'), 'utf8')
+  const search = readFileSync(path.join(ROOT, 'src/views/SearchView.vue'), 'utf8')
+  const err = readFileSync(path.join(ROOT, 'src/components/ErrorState.vue'), 'utf8')
+
+  // 列表要标出失效记录
+  expect(/liveSiteKeys/.test(home) && /isDeadHist/.test(home),
+    '首页能判定历史对应的源站是否还在')
+  expect(/dead-badge/.test(home), '首页卡片有「源已失效」角标')
+  expect(/liveSiteKeys/.test(hist) && /isDead\(/.test(hist),
+    '历史页同样判定源站有效性')
+
+  // 关键：未加载 vs 已加载但为空，必须区分
+  expect(/ref<Set<string> \| null>\(null\)/.test(home),
+    '首页用 null 表示「未加载」，与「空集合」区分开')
+  expect(/ref<Set<string> \| null>\(null\)/.test(hist),
+    '历史页同样区分未加载与空集合')
+  expect(/\.catch\(\(\) => null\)/.test(home),
+    '站点请求失败时传 null（空数组是「真没配站源」的合法值）')
+
+  // 点击失效记录不要跳详情错误页，直接转搜索
+  // 最新：点失效记录直接自动换源并续播（找不到才由 autoSwitchAndPlay 降级到搜索）
+  expect(/isDeadHist\(h\)[\s\S]{0,220}autoSwitchAndPlay\(/.test(home),
+    '首页点失效记录走自动换源')
+  expect(/isDead\(h\)[\s\S]{0,220}autoSwitchAndPlay\(/.test(hist),
+    '历史页点失效记录走自动换源')
+
+  // 详情页要识别 ERR_SITE 并换成可操作出口
+  expect(/siteMissing/.test(detail), '详情页识别源站失效')
+  expect(/ERR_SITE/.test(detail), '按错误码识别 ERR_SITE')
+  expect(/按片名搜索其他源/.test(detail), '详情页给「按片名搜索其他源」')
+  expect(/移除这条记录/.test(detail), '详情页给「移除这条记录」')
+  expect(/retry-hidden/.test(detail), '源站失效时不显示无意义的重试')
+
+  // ErrorState 要能隐藏重试、并能插入别的按钮
+  expect(/retryHidden/.test(err), 'ErrorState 支持隐藏重试')
+  expect(/<slot name="actions" \/>/.test(err), 'ErrorState 提供 actions 插槽')
+
+  // 跳过去要自动搜，不能是空搜索页
+  expect(/route\.query\.kw/.test(search), '搜索页读取 ?kw=')
+  expect(/doSearch\(fromQuery\)/.test(search), '带 kw 进入时自动发起搜索')
+  expect(/watch\(\s*\n?\s*\(\) => route\.query\.kw/.test(search),
+    '同页内 kw 变化也会重新搜（组件复用场景）')
 }
 
 console.log(failed === 0 ? '\n全部通过' : `\n${failed} 项失败`)
