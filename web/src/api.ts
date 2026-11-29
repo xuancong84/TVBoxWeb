@@ -26,7 +26,8 @@ import type {
   WebdavSource,
   WebdavEntry,
   WebdavVod,
-  DownloadJob
+  DownloadJob,
+  DownloadItem
 } from '@/types'
 import { idbGet, idbSet, idbDelete, idbKeys } from '@/idb'
 import {
@@ -36,6 +37,7 @@ import {
   localHistoryRemove,
   localHistoryClear
 } from '@/historyPrefs'
+import * as lf from '@/favPrefs'
 
 // 播放历史按模式分流：sync 走服务端；local 走 localStorage；none 什么都不记。
 const noopOk = () => Promise.resolve({ ok: true } as any)
@@ -49,6 +51,14 @@ function histRoute<T>(kind: 'vod' | 'wd', op: 'list' | 'update' | 'remove' | 'cl
   else localHistoryClear(kind)
   return noopOk()
 }
+
+// 收藏按模式分流（同播放历史）：sync 走服务端；local 走 localStorage；none 不记录。
+function favRoute<T>(none: T, local: () => T, remote: () => Promise<T>): Promise<T> {
+  const m = lf.favMode.value
+  if (m === 'sync') return remote()
+  return Promise.resolve(m === 'none' ? none : local())
+}
+const NO_GROUPS = { groups: [] as FavGroup[], defaultCount: 0, total: 0 }
 
 const BASE = '/api'
 
@@ -88,11 +98,18 @@ export function setAuthToken(token: string): void {
 // 避免「收藏后返回详情页仍显示旧数据」。
 const inflight = new Map<string, Promise<unknown>>()
 
-export function invalidateApiCache(): void {
+// 失效计数：失效之前就发出去的请求/后台刷新，回来后不许再把旧数据写回缓存
+let cacheGen = 0
+
+// 返回的 Promise 在 IndexedDB 缓存真正清空后才 resolve。写操作要等它：否则紧跟着的
+// 「重新加载列表」会先读到还没清掉的旧缓存（例如收藏页删除后列表不刷新）。
+export function invalidateApiCache(): Promise<void> {
+  cacheGen++
   inflight.clear()
-  idbKeys()
-    .then((keys) => keys.forEach((k) => { if (k.startsWith('api:')) idbDelete(k) }))
-    .catch(() => {})
+  const idbDone = idbKeys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('api:')).map((k) => idbDelete(k))))
+    .then(() => undefined)
+    .catch(() => undefined)
   if (typeof caches !== 'undefined') {
     caches.keys().then((names) => Promise.all(names.map(async (name) => {
       const c = await caches.open(name)
@@ -102,6 +119,7 @@ export function invalidateApiCache(): void {
         .map((r) => c.delete(r)))
     }))).catch(() => {})
   }
+  return idbDone
 }
 
 // 相同 GET 在 5s 内复用同一个 Promise：跨页面来回切换不再重复打后端。
@@ -226,6 +244,7 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
 
 async function doRequest<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const cacheable = isGet(opts) && isCacheable(path)
+  const gen = cacheGen
 
   // 命中 IndexedDB 缓存则秒回（离线第二层兜底）
   if (cacheable) {
@@ -233,7 +252,7 @@ async function doRequest<T>(path: string, opts: RequestInit = {}): Promise<T> {
     const cached = await idbGet<T>(cacheKey)
     if (cached) {
       // 后台刷新缓存（不阻塞返回）
-      refreshCache(path, cacheKey)
+      refreshCache(path, cacheKey, gen)
       return cached
     }
   }
@@ -289,10 +308,10 @@ async function doRequest<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const data = (await res.json()) as T
 
   // 写操作成功后立即失效所有只读缓存，保证跨页面数据一致
-  if (!isGet(opts)) invalidateApiCache()
+  if (!isGet(opts)) await invalidateApiCache()
 
-  // 缓存成功响应（IndexedDB）
-  if (cacheable) {
+  // 缓存成功响应（IndexedDB）；期间发生过失效（写操作）的话，这份数据可能已经过期，不缓存
+  if (cacheable && gen === cacheGen) {
     const cacheKey = 'api:' + path
     idbSet(cacheKey, data, 5 * 60 * 1000) // TTL 5 分钟
   }
@@ -301,14 +320,14 @@ async function doRequest<T>(path: string, opts: RequestInit = {}): Promise<T> {
 }
 
 // 后台刷新缓存（stale-while-revalidate）
-async function refreshCache(path: string, cacheKey: string): Promise<void> {
+async function refreshCache(path: string, cacheKey: string, gen: number): Promise<void> {
   try {
     const res = await fetch(BASE + path, {
       headers: { 'Content-Type': 'application/json', ...authHeaders() }
     })
     if (res.ok) {
       const data = await res.json()
-      idbSet(cacheKey, data, 5 * 60 * 1000)
+      if (gen === cacheGen) idbSet(cacheKey, data, 5 * 60 * 1000)
     }
   } catch {
     /* 后台刷新失败忽略 */
@@ -389,14 +408,26 @@ export const api = {
   suggest: (kw: string, signal?: AbortSignal) => get<string[]>(`/suggest?kw=${encodeURIComponent(kw)}`, signal),
   resolve: (url: string) => post<{ url: string; header: Record<string, string>; via: string; ok: boolean }>('/resolve', { url }),
 
-  download: (vod: string, items: { name: string; urls: string[] }[], force = false) =>
-    post<{ added: number; dir: string; conflicts?: string[] }>('/download', { vod, items, force }),
-  downloadLocal: (vod: string, name: string) =>
-    get<{ url: string }>(`/download/local?vod=${encodeURIComponent(vod)}&name=${encodeURIComponent(name)}`),
-  downloadLocalStatus: (vod: string, names: string[]) =>
-    post<{ kinds: Record<string, 'file' | 'hls'>; ffmpeg: boolean }>('/download/local-status', { vod, names }),
-  downloadConvert: (vod: string, names: string[], keep: boolean) =>
-    post<{ added: number }>('/download/convert', { vod, names, keep }),
+  // src = 点播源名称：同一部片不同点播源的文件分开存放、分开记录
+  download: (
+    vod: string,
+    items: { name: string; urls: string[] }[],
+    force = false,
+    src = '',
+    site = '',
+    pic = ''
+  ) => post<{ added: number; dir: string; conflicts?: string[] }>('/download', { vod, items, force, src, site, pic }),
+  downloadLocal: (vod: string, name: string, src = '') =>
+    get<{ url: string }>(
+      `/download/local?vod=${encodeURIComponent(vod)}&name=${encodeURIComponent(name)}&src=${encodeURIComponent(src)}`
+    ),
+  downloadLocalStatus: (vod: string, names: string[], src = '') =>
+    post<{ kinds: Record<string, 'file' | 'hls'>; ffmpeg: boolean }>('/download/local-status', { vod, names, src }),
+  downloadConvert: (vod: string, names: string[], keep: boolean, src = '') =>
+    post<{ added: number }>('/download/convert', { vod, names, keep, src }),
+  downloadItems: () => get<{ dir: string; items: DownloadItem[]; ffmpeg: boolean }>('/download/items'),
+  downloadDelete: (vod: string, src: string, names: string[], what: 'all' | 'original' = 'all') =>
+    post<{ removed: number; busy: number }>('/download/delete', { vod, src, names, what }),
   m3u8CacheStatus: (urls: string[]) =>
     post<{ status: Record<string, { cached: boolean; height?: number }> }>('/m3u8cache/status', { urls }),
   m3u8CacheDrop: (url: string) => post<{ ok: boolean }>('/m3u8cache/drop', { url }),
@@ -404,25 +435,39 @@ export const api = {
   downloads: () => get<{ dir: string; jobs: DownloadJob[] }>('/downloads'),
   downloadCancel: (id: string) => post('/download/cancel', { id }),
   downloadRemove: (id: string, clear = false) => post('/download/remove', { id, clear }),
+  // 暂停保留已下载部分；继续从断点接着下（后端重启后未完成的任务也在，状态为已暂停）
+  downloadPause: (id: string, all = false) => post('/download/pause', { id, all }),
+  downloadResume: (id: string, all = false) => post('/download/resume', { id, all }),
 
   history: () => histRoute('vod', 'list', null, () => get<HistItem[]>('/history')),
   updateHistoryPos: (h: HistItem) => histRoute('vod', 'update', h, () => post('/history/pos', h)),
   removeHistory: (h: HistItem) => histRoute('vod', 'remove', h, () => post('/history/remove', h)),
   clearHistory: () => histRoute('vod', 'clear', null, () => post('/history/clear')),
 
-  favorites: () => get<FavItem[]>('/favorites'),
-  toggleFavorite: (f: FavItem) => post<{ added: boolean }>('/favorites/toggle', f),
+  favorites: () => favRoute<FavItem[]>([], () => lf.localFavList(), () => get<FavItem[]>('/favorites')),
+  toggleFavorite: (f: FavItem) =>
+    favRoute<{ added: boolean }>({ added: false }, () => lf.localFavToggle(f), () => post<{ added: boolean }>('/favorites/toggle', f)),
   // 收藏分组
-  favGroups: () => get<{ groups: FavGroup[]; defaultCount: number; total: number }>('/favorites/groups'),
-  createFavGroup: (name: string) => post<FavGroup>('/favorites/group/create', { name }),
-  updateFavGroup: (id: string, name: string) => post<{ ok: boolean }>('/favorites/group/update', { id, name }),
-  deleteFavGroup: (id: string) => post<{ ok: boolean }>('/favorites/group/delete', { id }),
+  favGroups: () =>
+    favRoute<{ groups: FavGroup[]; defaultCount: number; total: number }>(
+      NO_GROUPS,
+      () => lf.localFavGroups(),
+      () => get<{ groups: FavGroup[]; defaultCount: number; total: number }>('/favorites/groups')
+    ),
+  createFavGroup: (name: string) =>
+    favRoute<FavGroup>({ id: '', name, time: 0 }, () => lf.localFavCreateGroup(name), () => post<FavGroup>('/favorites/group/create', { name })),
+  updateFavGroup: (id: string, name: string) =>
+    favRoute({ ok: false }, () => lf.localFavUpdateGroup(id, name), () => post<{ ok: boolean }>('/favorites/group/update', { id, name })),
+  deleteFavGroup: (id: string) =>
+    favRoute({ ok: false }, () => lf.localFavDeleteGroup(id), () => post<{ ok: boolean }>('/favorites/group/delete', { id })),
   moveFav: (siteKey: string, vodId: string, groupId: string) =>
-    post<{ ok: boolean }>('/favorites/move', { siteKey, vodId, groupId }),
-  batchRemoveFav: (items: FavItem[]) => post<{ removed: number }>('/favorites/batch/remove', { items }),
+    favRoute({ ok: false }, () => lf.localFavMove(siteKey, vodId, groupId), () => post<{ ok: boolean }>('/favorites/move', { siteKey, vodId, groupId })),
+  batchRemoveFav: (items: FavItem[]) =>
+    favRoute({ removed: 0 }, () => lf.localFavBatchRemove(items), () => post<{ removed: number }>('/favorites/batch/remove', { items })),
   batchMoveFav: (items: FavItem[], groupId: string) =>
-    post<{ moved: number }>('/favorites/batch/move', { items, groupId }),
-  importFav: (items: FavItem[]) => post<{ added: number; duplicate: number }>('/favorites/import', { items }),
+    favRoute({ moved: 0 }, () => lf.localFavBatchMove(items, groupId), () => post<{ moved: number }>('/favorites/batch/move', { items, groupId })),
+  importFav: (items: FavItem[]) =>
+    favRoute({ added: 0, duplicate: 0 }, () => lf.localFavImport(items), () => post<{ added: number; duplicate: number }>('/favorites/import', { items })),
 
   keywords: () => get<string[]>('/keywords'),
   pushKeyword: (kw: string) => post<string[]>('/keywords', { kw }),

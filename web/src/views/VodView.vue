@@ -469,12 +469,7 @@ function parseFilters(ext: string, tid: string): FilterGroup[] {
 
     <div class="vod-head">
       <div class="site-row">
-        <span class="site-name">{{ currentSite?.name || '点播' }}</span>
-        <span v-if="isSearching" class="total-hint">
-          {{ searching ? '搜索中…' : `搜到 ${(searchResults || []).length} 部` }}
-        </span>
-        <span v-else-if="page.total > 0" class="total-hint">共 {{ page.total.toLocaleString() }} 部</span>
-        <el-select v-model="siteKey" placeholder="换站" style="width: 200px" :class="currentSite ? siteState(currentSite) : ''">
+        <el-select v-model="siteKey" placeholder="换站" class="site-sel" style="width: 200px" :class="currentSite ? siteState(currentSite) : ''">
           <el-option v-for="s in sortedSites" :key="s.key" :label="s.name" :value="s.key" :class="siteState(s)">
             <el-tooltip placement="right" :disabled="!s.alts?.length" :show-after="200" effect="dark">
               <template #content>
@@ -495,6 +490,10 @@ function parseFilters(ext: string, tid: string): FilterGroup[] {
             </el-tooltip>
           </el-option>
         </el-select>
+        <span v-if="isSearching" class="total-hint">
+          {{ searching ? '搜索中…' : `搜到 ${(searchResults || []).length} 部` }}
+        </span>
+        <span v-else-if="page.total > 0" class="total-hint">共 {{ page.total.toLocaleString() }} 部</span>
         <el-button @click="refreshAll">刷新</el-button>
         <el-input v-model="keyword" clearable placeholder="筛选片名" class="vod-filter" />
       </div>
@@ -587,14 +586,10 @@ function parseFilters(ext: string, tid: string): FilterGroup[] {
   gap: 12px;
   margin-bottom: 16px;
 }
-.site-name {
-  font-size: 20px;
-  font-weight: 600;
-}
 .total-hint {
   font-size: 13px;
   color: var(--dim);
-  margin-right: 4px;
+  white-space: nowrap;
 }
 .vod-empty {
   text-align: center;
@@ -662,17 +657,24 @@ function parseFilters(ext: string, tid: string): FilterGroup[] {
 
 /* ===== 移动端响应式 ===== */
 @media (max-width: 640px) {
-  .site-row { padding: 8px 16px; gap: 8px; flex-wrap: wrap; }
-  .site-name { font-size: 18px; }
+  /* 手机上屏幕宽度寸土寸金：去掉各层叠加的内边距/外边距，只留页面两侧 8px */
+  .vod-head { padding: 2px 8px 4px; }
+  .site-row { padding: 0; margin-bottom: 6px; gap: 6px; flex-wrap: wrap; }
   .cats, .cats.sub {
-    padding: 8px 16px;
-    max-height: 84px;
+    padding: 0;
+    gap: 6px;
+    margin-bottom: 6px;
+    max-height: 66px; /* 2 行 30px 胶囊 + 行距 */
   }
+  .cats.sub { padding-left: 0; }
   .cats .chip, .cats.sub .chip { height: 30px; }
-  .pager { padding: 16px; gap: 12px; }
+  .pager { padding: 10px 8px; gap: 6px 8px; }
   .vod-total { font-size: 13px; }
   /* 窄屏换行后不用 auto 外边距硬顶右边，否则换行后前面会空出一大截 */
   .vod-filter { margin-left: 0; width: 100%; }
+  /* main.css 手机端对所有 .el-select 强制 width:100% !important，换站框会独占一行；
+     改成占满「刷新」按钮之外的剩余宽度，两者同排 */
+  .site-row .site-sel { width: auto !important; flex: 1 1 140px; min-width: 0; }
 }
 .opt-health {
   display: flex;

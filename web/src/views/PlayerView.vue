@@ -990,7 +990,7 @@ async function resolveUrl(skipLiveProbe = false) {
   localUrl.value = ''
   if (siteKey !== 'webdav' && vodName && player.current?.name) {
     try {
-      localUrl.value = (await api.downloadLocal(vodName, player.current.name)).url || ''
+      localUrl.value = (await api.downloadLocal(vodName, player.current.name, vodSiteName || siteKey)).url || ''
     } catch {
       /* 查询失败就照常走网络 */
     }

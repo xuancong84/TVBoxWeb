@@ -599,10 +599,13 @@ async function onImportFile(e: Event) {
   padding: 6px;
   opacity: 0;
   transition: opacity 0.15s;
+  /* 覆盖整张海报，但自己不接收点击：点海报要进详情，只有里面的按钮响应 */
+  pointer-events: none;
 }
 .poster:hover .item-overlay { opacity: 1; background: rgba(0,0,0,0.15); }
 
 .act-btn {
+  pointer-events: auto;
   width: 26px; height: 26px;
   border: none;
   border-radius: 50%;

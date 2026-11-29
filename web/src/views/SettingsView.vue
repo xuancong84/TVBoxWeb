@@ -5,6 +5,7 @@ import { api, humanizeApiError, getAuthToken, setAuthToken } from '@/api'
 import { getTheme, setTheme, type ThemeMode } from '@/theme'
 import { gridCols, setGridCols, resetGridColsToAuto } from '@/gridPrefs'
 import { historyMode, setHistoryMode, type HistoryMode } from '@/historyPrefs'
+import { favMode, setFavMode, type FavMode } from '@/favPrefs'
 import { feedLimit, setFeedLimit, vodPerPage, setVodPerPage } from '@/itemPrefs'
 import { showClockDate, showClockTime, showClockDow } from '@/clockPrefs'
 import { useAppStore } from '@/stores/app'
@@ -53,6 +54,15 @@ function changeHistoryMode(m: HistoryMode) {
   setHistoryMode(m)
   app.feedVersion++
   app.showTip({ none: '已关闭播放历史', local: '播放历史仅保存在本浏览器', sync: '播放历史同步到服务端' }[m])
+}
+const FAV_MODES: { k: FavMode; n: string }[] = [
+  { k: 'none', n: '不使用' },
+  { k: 'local', n: '仅本机' },
+  { k: 'sync', n: '同步到服务端' }
+]
+function changeFavMode(m: FavMode) {
+  setFavMode(m)
+  app.showTip({ none: '已关闭收藏', local: '收藏仅保存在本浏览器', sync: '收藏同步到服务端' }[m])
 }
 function resetGridCols() {
   resetGridColsToAuto()
@@ -1158,6 +1168,22 @@ async function clearHistory() {
                   class="chip"
                   :class="{ active: historyMode === m.k }"
                   @click="changeHistoryMode(m.k)"
+                >{{ m.n }}</span>
+              </span>
+            </div>
+            <div class="sdiv"></div>
+            <div class="srow">
+              <span class="srow-title">收藏</span>
+              <span class="srow-val">不使用：收藏列表为空，收藏按钮不生效；仅本机：只存在本浏览器（含分组）；同步：存服务端，各设备共享。三份收藏互相独立，切换不会迁移已有收藏</span>
+            </div>
+            <div class="srow">
+              <span class="srow-val" style="display:flex;gap:8px;flex-wrap:wrap">
+                <span
+                  v-for="m in FAV_MODES"
+                  :key="m.k"
+                  class="chip"
+                  :class="{ active: favMode === m.k }"
+                  @click="changeFavMode(m.k)"
                 >{{ m.n }}</span>
               </span>
             </div>

@@ -390,6 +390,8 @@ function refresh() {
             <!-- 源站已不在配置里：直接标出来，并提示点了会改走搜索 -->
             <div v-if="isDeadHist(h)" class="dead-badge">源已失效</div>
             <div class="del" @click.stop.prevent="removeHist(h)">✕</div>
+            <!-- 悬停才出现：点播源（与普通视频卡片一致） -->
+            <div v-if="h.siteName" class="src-badge" :title="'点播源：' + h.siteName">{{ h.siteName }}</div>
           </div>
           <div class="name">{{ h.name }}</div>
           <div class="c-meta">
@@ -584,6 +586,27 @@ function refresh() {
 .del:hover {
   background: var(--live);
 }
+/* 点播源徽标：平时隐藏，卡片悬停才出现（同 VodCard） */
+.src-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s;
+}
+.continue-item:hover .src-badge {
+  opacity: 1;
+}
 .name {
   margin-top: 6px;
   font-size: 14px;
@@ -614,7 +637,8 @@ function refresh() {
 }
 @media (max-width: 640px) {
   .sort-sel {
-    width: 108px;
+    /* main.css 手机端给所有 .el-select 设了 width:100% !important，这里必须同样加 !important 才压得过 */
+    width: 108px !important;
   }
   .sort-sel :deep(.el-select__wrapper) {
     min-height: 26px;

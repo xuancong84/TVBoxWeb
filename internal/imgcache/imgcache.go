@@ -26,7 +26,7 @@ import (
 const (
 	// maxImageBytes 单张图片上限：封面图正常几百 KB，封顶避免个别异常大图
 	// 把缓存空间占爆。
-	maxImageBytes = 6 << 20
+	maxImageBytes = 16 << 20
 	// fullThreshold/evictTarget：缓存所在文件系统（一般是 /dev/shm，即内存）
 	// 用量超过 95% 才开始清，一次性清到 85% 为止，避免每次写入都卡在临界点
 	// 反复触发清理。
@@ -53,6 +53,7 @@ var (
 // Dir 返回缓存目录，首次调用时决定好之后固定不变。
 func Dir() string {
 	dirOnce.Do(func() {
+		defer func() { go shrinkExisting(dir) }() // 后台把已缓存的大图压小
 		d := sysconf.CacheDir("img")
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
 			dir = d
@@ -109,6 +110,7 @@ func Get(ctx context.Context, url string) (data []byte, contentType string, pend
 		failed.Store(key, struct{}{})
 		return nil, "", false, ferr
 	}
+	body, _ = shrink(body)
 	writeCache(d, path, body)
 	return body, detectContentType(body), false, nil
 }
@@ -125,6 +127,7 @@ func retryInBackground(key, dir, path, url string) {
 		if err != nil {
 			return // 还是没拉到，failed 标记留着，下次用户再请求时继续重试
 		}
+		body, _ = shrink(body)
 		writeCache(dir, path, body)
 		failed.Delete(key)
 	}()

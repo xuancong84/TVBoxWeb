@@ -298,12 +298,32 @@ export interface CrawlResult {
   msg: string
 }
 
+export interface DownloadItemFile {
+  ext: string
+  size: number
+}
+// 磁盘上已下载的一集（可能同时有 mp4 和原始 ts）。src 为空 = 旧版本下载、来源未知
+export interface DownloadItem {
+  vod: string
+  src: string
+  name: string
+  site?: string
+  pic?: string
+  files: DownloadItemFile[]
+  size: number
+  time: number
+  playable: boolean
+  convertible: boolean
+  hasMp4: boolean
+}
 export interface DownloadJob {
   id: string
   vod: string
+  src?: string
+  site?: string
   name: string
   file: string
-  status: 'queued' | 'running' | 'done' | 'error' | 'canceled'
+  status: 'queued' | 'running' | 'paused' | 'done' | 'error' | 'canceled'
   err?: string
   done: number
   total: number

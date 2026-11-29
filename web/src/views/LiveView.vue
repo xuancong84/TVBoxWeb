@@ -830,19 +830,57 @@ const epgVisible = computed<EpgProgram[]>(() => {
 }
 /* ===== 移动端响应式 ===== */
 @media (max-width: 640px) {
-  .top { padding: 8px 16px; gap: 8px; }
-  .groups { 
-    overflow-x: auto; 
-    flex-wrap: nowrap;
+  /* 标题 + 操作按钮：窄屏上下排，标题不再被挤成一字一行 */
+  .live-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
     padding: 4px 12px 8px;
   }
-  .group-btn { font-size: 13px; padding: 6px 12px; }
-  .channels {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
+  .live-title { font-size: 16px; }
+  .path { display: block; margin: 2px 0 0; }
+  .live-actions { flex-wrap: wrap; gap: 6px; }
+
+  /* 左分组 + 右频道 → 上分组（横向滑动的胶囊条）+ 下频道（占满宽度） */
+  .live-body {
+    flex-direction: column;
     padding: 0 12px;
+    gap: 8px;
   }
-  .channel { padding: 10px; font-size: 13px; }
+  .groups {
+    width: auto;
+    height: auto;
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+  .groups::-webkit-scrollbar { display: none; }
+  /* 每个大组外面套的那层无 class 的 div 不参与布局，让大组/子组都成为横条里的胶囊 */
+  .groups > div:not(.group) { display: contents; }
+  .group,
+  .group.sub {
+    flex: none;
+    gap: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    white-space: nowrap;
+    background: var(--white-15);
+    border-radius: 16px;
+  }
+  .group.active { background: var(--card-hi); }
+  .channels {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    height: auto;
+    padding: 0;
+  }
+  .ch-search .el-input { width: 100% !important; }
   .empty { padding: 60px 16px; }
 }
 

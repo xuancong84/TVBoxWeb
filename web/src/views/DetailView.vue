@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
+import { favMode } from '@/favPrefs'
 import { api, humanizeApiError, imgUrl } from '@/api'
 import { useAppStore } from '@/stores/app'
 import { usePlayerStore } from '@/stores/player'
@@ -15,6 +16,10 @@ import SkeletonList from '@/components/SkeletonList.vue'
 
 const route = useRoute()
 const router = useRouter()
+// 点「点播源」：进入点播页并选中这个源（点播页读 ?site=）
+function openSite() {
+  if (siteKey && siteKey !== 'webdav') router.push({ name: 'vod', query: { site: siteKey } })
+}
 const app = useAppStore()
 const player = usePlayerStore()
 
@@ -178,13 +183,15 @@ onMounted(() => {
   dlTimer = window.setInterval(loadDl, 1500)
 })
 // 各集已有的本地文件类型：file = 普通 mp4 等；hls = .ts + .jm3u8（可转换为 mp4）
+// 下载文件按「点播源」分开存放：同一部片不同源的文件大小/内容可能不同
+const dlSrc = computed(() => vod.value?.siteName || siteName || siteKey)
 const localKinds = ref<Record<string, 'file' | 'hls'>>({})
 const hasFfmpeg = ref(false)
 async function loadLocal() {
   if (!vod.value || !lines.value.length) return
   try {
     const names = lines.value[curLine.value].eps.map((e) => e.name)
-    const r = await api.downloadLocalStatus(vod.value.name, names)
+    const r = await api.downloadLocalStatus(vod.value.name, names, dlSrc.value)
     localKinds.value = r.kinds
     hasFfmpeg.value = r.ffmpeg
   } catch {
@@ -259,7 +266,7 @@ const convertibleEps = computed(() =>
   (lines.value[curLine.value]?.eps || []).filter((e) => localKinds.value[e.name] === 'hls').map((e) => e.name)
 )
 const converting = computed(() =>
-  dlJobs.value.some((j) => j.kind === 'convert' && j.vod === vod.value?.name && (j.status === 'queued' || j.status === 'running'))
+  dlJobs.value.some((j) => j.kind === 'convert' && j.vod === vod.value?.name && (j.src || '') === dlSrc.value && (j.status === 'queued' || j.status === 'running'))
 )
 const convDlg = ref(false)
 const convNames = ref<string[]>([]) // 本次要转换的集（全部或单集）
@@ -271,7 +278,7 @@ async function doConvert(keep: boolean) {
   convDlg.value = false
   if (!vod.value || !convNames.value.length) return
   try {
-    const r = await api.downloadConvert(vod.value.name, convNames.value, keep)
+    const r = await api.downloadConvert(vod.value.name, convNames.value, keep, dlSrc.value)
     app.showTip(r.added ? `已开始转换 ${r.added} 集` : '没有需要转换的集')
     loadDl()
   } catch (e) {
@@ -288,7 +295,7 @@ function jobPct(j: DownloadJob): number {
 const dlByEp = computed(() => {
   const m = new Map<string, DownloadJob>()
   if (!vod.value) return m
-  for (const j of dlJobs.value) if (j.kind !== 'convert' && j.vod === vod.value.name) m.set(j.name, j) // 同名取最新
+  for (const j of dlJobs.value) if (j.kind !== 'convert' && j.vod === vod.value.name && (j.src || '') === dlSrc.value) m.set(j.name, j) // 同名取最新
   return m
 })
 // 显示下标 → 该集下载状态文字（无任务返回空）
@@ -298,13 +305,14 @@ function epDl(displayIdx: number): string {
   const realIdx = reverse.value ? line.eps.length - 1 - displayIdx : displayIdx
   const nm = line.eps[realIdx]?.name
   const cached = cachedUrls.value.has(line.eps[realIdx]?.url) ? '已获取' : ''
-  if (dlJobs.value.some((x) => x.kind === 'convert' && x.vod === vod.value?.name && x.name === nm && (x.status === 'queued' || x.status === 'running'))) return '转换中'
+  if (dlJobs.value.some((x) => x.kind === 'convert' && x.vod === vod.value?.name && (x.src || '') === dlSrc.value && x.name === nm && (x.status === 'queued' || x.status === 'running'))) return '转换中'
   const j = dlByEp.value.get(nm)
   if (!j) return localKinds.value[nm] ? '已下载' : cached
   if (j.status === 'done') return '已下载'
   if (j.status === 'error') return '下载失败'
   if (j.status === 'canceled') return localKinds.value[nm] ? '已下载' : cached
   if (j.status === 'queued') return '排队中'
+  if (j.status === 'paused') return '已暂停'
   return jobPct(j) + '%'
 }
 // 当前线路整体进度（按集平均），没有进行中的任务时为 null
@@ -352,6 +360,10 @@ function toggleFav() {
     vodId,
     name: vod.value.name,
     pic: vod.value.pic
+  }
+  if (favMode.value === 'none') {
+    app.showTip('收藏已关闭，可在「设置 → 界面」里开启')
+    return
   }
   api.toggleFavorite(f).then((r) => {
     isFav.value = r.added
@@ -404,7 +416,7 @@ function play(epIndex: number, resume = false) {
 async function submitDownload(items: { name: string; urls: string[] }[]) {
   if (!vod.value || !items.length) return
   try {
-    let r = await api.download(vod.value.name, items)
+    let r = await api.download(vod.value.name, items, false, dlSrc.value, siteKey, vod.value.pic || '')
     if (r.conflicts?.length) {
       const c = r.conflicts
       const what = c.length === 1 ? `「${c[0]}」` : `${c.length} 集（${c.slice(0, 3).join('、')}${c.length > 3 ? '…' : ''}）`
@@ -417,7 +429,7 @@ async function submitDownload(items: { name: string; urls: string[] }[]) {
       } catch {
         return // 取消
       }
-      r = await api.download(vod.value.name, items, true)
+      r = await api.download(vod.value.name, items, true, dlSrc.value, siteKey, vod.value.pic || '')
     }
     app.showTip(`已加入下载队列：${r.added} 集 → ${r.dir}`)
     loadDl()
@@ -470,7 +482,7 @@ async function redownloadEp(e: { name: string; url: string; urls: string[] }) {
     return
   }
   try {
-    const r = await api.download(vod.value.name, [epPayload(e)], true)
+    const r = await api.download(vod.value.name, [epPayload(e)], true, dlSrc.value, siteKey, vod.value.pic || '')
     app.showTip(`已加入下载队列：${r.added} 集 → ${r.dir}`)
     loadDl()
   } catch (err) {
@@ -506,10 +518,10 @@ const ctxItems = computed<CtxItem[]>(() => {
   const e = line.eps[realIdxOf(c.idx)]
   if (!e) return []
   const j = dlByEp.value.get(e.name)
-  const active = !!j && (j.status === 'queued' || j.status === 'running')
+  const active = !!j && (j.status === 'queued' || j.status === 'running' || j.status === 'paused')
   const local = !!localKinds.value[e.name]
   const convBusy = dlJobs.value.some(
-    (x) => x.kind === 'convert' && x.vod === vod.value?.name && x.name === e.name && (x.status === 'queued' || x.status === 'running')
+    (x) => x.kind === 'convert' && x.vod === vod.value?.name && (x.src || '') === dlSrc.value && x.name === e.name && (x.status === 'queued' || x.status === 'running')
   )
   return [
     { label: '播放', disabled: false, run: () => play(c.idx) },
@@ -604,7 +616,7 @@ function resumePlay() {
       <div class="right">
         <h1 class="title">{{ vod.name }}</h1>
         <div v-if="vod.siteName" class="src-line">
-          点播源：<span class="src-name" :title="subsTitle">{{ vod.siteName }}</span>
+          点播源：<span class="src-name" :title="subsTitle + '\n点击进入该点播源'" @click="openSite">{{ vod.siteName }}</span>
         </div>
         <div v-if="meta" class="meta">{{ meta }}</div>
         <div v-if="vod.actor" class="meta">主演：{{ vod.actor }}</div>
@@ -768,7 +780,7 @@ function resumePlay() {
   margin-bottom: 8px;
 }
 .src-name {
-  cursor: help;
+  cursor: pointer;
   border-bottom: 1px dashed var(--sub);
 }
 .src-name:hover {
