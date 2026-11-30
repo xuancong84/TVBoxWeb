@@ -308,6 +308,7 @@ export interface DownloadItem {
   src: string
   name: string
   site?: string
+  vodId?: string
   pic?: string
   files: DownloadItemFile[]
   size: number

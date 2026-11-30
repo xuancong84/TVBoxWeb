@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { computed } from 'vue'
+import { historyMode } from '@/historyPrefs'
+import { favMode } from '@/favPrefs'
 import { showClockDate, showClockTime, showClockDow } from '@/clockPrefs'
 
 const router = useRouter()
@@ -44,7 +47,7 @@ function toggleFullscreen() {
   req?.call(el)
 }
 
-const navs = [
+const allNavs = [
   { name: 'home', label: '首页', path: '/' },
   { name: 'vod', label: '点播', path: '/vod' },
   { name: 'live', label: '直播', path: '/live' },
@@ -55,6 +58,11 @@ const navs = [
   { name: 'webdav', label: '网盘', path: '/webdav' },
   { name: 'settings', label: '设置', path: '/settings' }
 ]
+
+// 收藏/播放历史设为「不使用」时，顶栏不再显示对应入口
+const navs = computed(() =>
+  allNavs.filter((n) => !(n.name === 'collect' && favMode.value === 'none') && !(n.name === 'history' && historyMode.value === 'none'))
+)
 
 const pad = (n: number) => (n < 10 ? '0' + n : '' + n)
 

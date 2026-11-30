@@ -1,3 +1,5 @@
+import { favMode } from '@/favPrefs'
+import { historyMode } from '@/historyPrefs'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { ref } from 'vue'
 import { ensureSession } from '@/auth'
@@ -69,6 +71,11 @@ const router = createRouter({
 router.beforeResolve(() => beginLoad())
 router.afterEach(() => endLoad())
 router.onError(() => endLoad())
+
+router.beforeEach((to) => {
+  if (to.name === 'collect' && favMode.value === 'none') return { name: 'home', replace: true }
+  if (to.name === 'history' && historyMode.value === 'none') return { name: 'home', replace: true }
+})
 
 router.beforeEach(async (to) => {
   if (to.name === 'login') {

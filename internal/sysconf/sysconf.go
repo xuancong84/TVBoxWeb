@@ -32,6 +32,8 @@ type Item struct {
 	Env     string `json:"env,omitempty"` // 字符串参数留空时回落的环境变量
 	Restart bool   `json:"restart,omitempty"`
 	Secret  bool   `json:"secret,omitempty"` // 口令类：对外只显示 Mask
+	// Placeholder 文本框占位提示（目录类参数写默认位置）；非空时前端用单行输入框。
+	Placeholder string `json:"placeholder,omitempty"`
 }
 
 // Mask 口令类参数对外显示的占位符；提交回来的值等于它表示「没改」。
@@ -49,6 +51,7 @@ const (
 	gCache = "缓存与间隔"
 	gRT    = "解释器"
 	gDL    = "下载"
+	gStore = "服务器存储"
 )
 
 func sec(key, group, label, desc string, def int, restart bool) Item {
@@ -120,10 +123,6 @@ var items = []Item{
 	min_("ca.session", "登录会话有效期", "", 7*24*60),
 	min_("ca.login_fail", "登录失败计数窗口", "", 15),
 	min_("ca.channel_fail", "频道「播不通」结论可信期", "", 24*60),
-	{Key: "cache.dir", Group: gCache, Label: "缓存目录", Kind: "text", Restart: true,
-		Desc: "所有缓存（站源/榜单/直播列表、DNS、封面图）按类别放在此目录的子文件夹：sites、lists、dns、img、m3u8（点播 m3u8 与解析结果，gzip）。留空为 ./cache（相对运行目录）；修改后重启生效，旧位置的文件会自动搬迁。"},
-	{Key: "download.dir", Group: gDL, Label: "视频下载文件夹", Kind: "text",
-		Desc: "详情页「下载」保存视频的位置，剧集放在 <文件夹>/<片名>/ 下。留空为 ./downloads（相对运行目录）；修改后对新任务立即生效。"},
 	{Key: "download.conc", Group: gDL, Label: "下载分片并发数", Desc: "单个视频同时下载的 m3u8 分片数", Kind: "int", Unit: "个", Def: 6, Min: 1, Max: 32},
 	sec("ca.live_merge", gCache, "直播合并结果缓存", "", 20, false),
 	sec("ca.scan_idle", gCache, "直播扫描空闲间隔", "一轮扫描无事可做后的等待", 30, false),
@@ -134,9 +133,25 @@ var items = []Item{
 	{Key: "rt.node", Group: gRT, Label: "Node 解释器路径", Kind: "text", Env: "JSSPIDER_NODE", Restart: true,
 		Desc: "js 站源用。留空依次找环境变量 JSSPIDER_NODE、PATH 中的 node"},
 
+	{Key: "launch.data", Group: gStore, Label: "数据目录", Kind: "text", Restart: true, Placeholder: "data（相对运行目录）",
+		Desc: "store.json（配置、历史、收藏）、站源脚本（pyspider/）等持久数据。命令行 -data 指定时以命令行为准；改后需手动搬迁旧目录里的文件。"},
+	{Key: "cache.dir", Group: gStore, Label: "缓存根目录", Kind: "text", Restart: true, Placeholder: "./cache（相对运行目录）",
+		Desc: "下面各类缓存默认都放在此目录的同名子文件夹里；某一类单独指定了位置则以单独的为准。修改后重启生效，旧位置的文件会自动搬迁。"},
+	{Key: "cache.dir.sites", Group: gStore, Label: "站源缓存", Kind: "text", Restart: true, Placeholder: "./cache/sites",
+		Desc: "站源抓取结果（sitecrawl_cache.json.gz）。留空 = <缓存根目录>/sites。"},
+	{Key: "cache.dir.lists", Group: gStore, Label: "榜单 / 直播列表缓存", Kind: "text", Restart: true, Placeholder: "./cache/lists",
+		Desc: "订阅聚合清单、直播源抓取结果与频道状态。留空 = <缓存根目录>/lists。"},
+	{Key: "cache.dir.dns", Group: gStore, Label: "DNS 缓存", Kind: "text", Restart: true, Placeholder: "./cache/dns",
+		Desc: "域名解析出的 IP（dns-cache.json）。留空 = <缓存根目录>/dns。"},
+	{Key: "cache.dir.img", Group: gStore, Label: "封面图缓存", Kind: "text", Restart: true, Placeholder: "./cache/img",
+		Desc: "封面图文件；所在磁盘快满时自动从最旧的开始清。放在 /dev/shm 可省磁盘读写，但会占内存。留空 = <缓存根目录>/img。"},
+	{Key: "cache.dir.m3u8", Group: gStore, Label: "m3u8 / 解析结果缓存", Kind: "text", Restart: true, Placeholder: "./cache/m3u8",
+		Desc: "点播 m3u8 与解析结果（gzip）。留空 = <缓存根目录>/m3u8。"},
+	{Key: "download.dir", Group: gStore, Label: "视频下载文件夹", Kind: "text", Placeholder: "./downloads（相对运行目录）",
+		Desc: "详情页「下载」保存视频的位置，剧集放在 <文件夹>/<片名>/ 下；修改后对新任务立即生效。"},
+
 	{Key: "srv.addr", Group: GLaunch, Label: "监听地址", Kind: "text", Restart: true,
 		Desc: "host:port 列表，逗号 / 分号 / 换行分隔，不同 IP 可用不同端口，例如：127.0.0.1:8090, 192.168.1.10:9000, 0.0.0.0:8091。只写 :8090 或 8090 = 该端口监听全部网卡（含 IPv6）；IPv6 写作 [::1]:8090。留空 = :8090。命令行 -addr 指定时以命令行为准。"},
-	{Key: "launch.data", Group: GLaunch, Label: "数据目录", Kind: "text", Restart: true, Desc: "留空为 data（相对运行目录）。"},
 	{Key: "launch.user", Group: GLaunch, Label: "登录用户名", Kind: "text", Restart: true, Desc: "与密码同时设置才启用登录页；环境变量 YZ_USER 优先。"},
 	{Key: "launch.pass", Group: GLaunch, Label: "登录密码", Kind: "text", Restart: true, Secret: true, Desc: "明文保存在 config.json（权限 0600）；环境变量 YZ_PASS 优先。"},
 	{Key: "launch.token", Group: GLaunch, Label: "访问口令 token", Kind: "text", Restart: true, Secret: true, Desc: "公网部署建议设置；留空不用口令鉴权。"},

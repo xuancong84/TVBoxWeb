@@ -158,6 +158,15 @@ async function convert(vod: string, src: string, its: DownloadItem[]) {
   }
 }
 // 播放已下载的文件：取该集的本地地址（/api/dlfile/...），按直连方式交给播放页
+// 跳到影片详情页；旧版本下载没记录影片 id，退而求其次按片名搜索
+function openInfo(it: DownloadItem) {
+  if (it.site && it.vodId) {
+    router.push({ name: 'detail', query: { site: it.site, siteName: it.src, id: it.vodId, name: it.vod } })
+  } else {
+    router.push({ name: 'search', query: { kw: it.vod } })
+  }
+}
+
 async function playItem(it: DownloadItem) {
   try {
     const r = await api.downloadLocal(it.vod, it.name, it.src)
@@ -294,6 +303,7 @@ async function clearEnded() {
             <span v-if="convBusy(it)" class="st running">转换中</span>
             <span class="ep-btns">
               <el-button v-if="it.playable" size="small" type="primary" @click="playItem(it)">播放</el-button>
+              <el-button size="small" :title="it.site && it.vodId ? '' : '旧下载没有记录影片 ID，将按片名搜索'" @click="openInfo(it)">影片信息</el-button>
               <el-button v-if="hasFfmpeg && it.convertible && !convBusy(it)" size="small" @click="convert(g.vod, sg.src, [it])">转为 MP4</el-button>
               <el-button v-if="it.hasMp4" size="small" @click="dropOriginal(it)">删除原始</el-button>
               <el-button size="small" type="danger" plain :disabled="convBusy(it)" @click="remove_(g.vod, sg.src, [it])">删除</el-button>

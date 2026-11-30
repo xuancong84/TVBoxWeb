@@ -39,11 +39,12 @@ import (
 type dlJob struct {
 	ID      string `json:"id"`
 	Vod     string `json:"vod"`
-	Src     string `json:"src,omitempty"`  // 点播源名称（同一部片不同源的文件分开存放）
-	Site    string `json:"site,omitempty"` // 点播源 key
-	Name    string `json:"name"`           // 集名
-	File    string `json:"file"`           // 完成后的文件路径
-	Status  string `json:"status"`         // queued/running/paused/done/error/canceled
+	Src     string `json:"src,omitempty"`   // 点播源名称（同一部片不同源的文件分开存放）
+	Site    string `json:"site,omitempty"`  // 点播源 key
+	VodID   string `json:"vodId,omitempty"` // 影片在点播源里的 id（用于跳详情页）
+	Name    string `json:"name"`            // 集名
+	File    string `json:"file"`            // 完成后的文件路径
+	Status  string `json:"status"`          // queued/running/paused/done/error/canceled
 	Err     string `json:"err,omitempty"`
 	Done    int    `json:"done"`  // 已完成分片数（直链为 0）
 	Total   int    `json:"total"` // 总分片数（直链为 0）
@@ -140,6 +141,7 @@ type dlSaved struct {
 	Size    int64    `json:"size"`
 	Seq     int      `json:"seq"`
 	Updated int64    `json:"updated"`
+	VodID   string   `json:"vodId"`
 }
 
 func dlStatePath() string { return filepath.Join(sysconf.DownloadDir(), ".dl-jobs.json") }
@@ -152,7 +154,7 @@ func dlSaveLocked() {
 			continue
 		}
 		out = append(out, dlSaved{j.ID, j.Vod, j.Src, j.Site, j.Name, j.pic, j.urls, j.Status, j.Err,
-			j.Done, j.Total, j.Bytes, j.Size, j.seq, j.Updated})
+			j.Done, j.Total, j.Bytes, j.Size, j.seq, j.Updated, j.VodID})
 	}
 	p := dlStatePath()
 	if len(out) == 0 {
@@ -188,7 +190,7 @@ func dlEnsure() {
 			return
 		}
 		for _, sv := range saved {
-			j := &dlJob{ID: sv.ID, Vod: sv.Vod, Src: sv.Src, Site: sv.Site, Name: sv.Name, pic: sv.Pic, urls: sv.URLs,
+			j := &dlJob{ID: sv.ID, Vod: sv.Vod, Src: sv.Src, Site: sv.Site, VodID: sv.VodID, Name: sv.Name, pic: sv.Pic, urls: sv.URLs,
 				Status: sv.Status, Err: sv.Err, Done: sv.Done, Total: sv.Total, Bytes: sv.Bytes, Size: sv.Size,
 				seq: sv.Seq, Updated: sv.Updated}
 			if j.Status == "queued" || j.Status == "running" {
@@ -224,6 +226,7 @@ func hDownload(w http.ResponseWriter, r *http.Request) {
 		Vod   string `json:"vod"`
 		Src   string `json:"src"`  // 点播源名称
 		Site  string `json:"site"` // 点播源 key
+		VodID string `json:"vodId"`
 		Pic   string `json:"pic"`
 		Force bool   `json:"force"` // 已有/进行中的同名集：true=删除旧文件并重新下载
 		Items []struct {
@@ -290,7 +293,7 @@ func hDownload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dl.seq++
-		j := &dlJob{ID: uuid.NewString(), Vod: req.Vod, Src: req.Src, Site: req.Site, Name: it.Name, Status: "queued",
+		j := &dlJob{ID: uuid.NewString(), Vod: req.Vod, Src: req.Src, Site: req.Site, VodID: req.VodID, Name: it.Name, Status: "queued",
 			urls: urls, pic: req.Pic, seq: dl.seq, Updated: time.Now().Unix()}
 		dl.jobs = append(dl.jobs, j)
 		dl.queue <- j
@@ -536,16 +539,17 @@ func downloadOne(ctx context.Context, j *dlJob, raw string) error {
 
 // dlMeta 每集旁边的 .meta.json：记录片名、点播源，列表页据此显示来源与封面。
 type dlMeta struct {
-	Vod  string `json:"vod"`
-	Src  string `json:"src,omitempty"`
-	Site string `json:"site,omitempty"`
-	Name string `json:"name"`
-	Pic  string `json:"pic,omitempty"`
-	Time int64  `json:"time"`
+	Vod   string `json:"vod"`
+	Src   string `json:"src,omitempty"`
+	Site  string `json:"site,omitempty"`
+	VodID string `json:"vodId,omitempty"`
+	Name  string `json:"name"`
+	Pic   string `json:"pic,omitempty"`
+	Time  int64  `json:"time"`
 }
 
 func dlWriteMeta(base string, j *dlJob) {
-	b, err := json.Marshal(dlMeta{Vod: j.Vod, Src: j.Src, Site: j.Site, Name: j.Name, Pic: j.pic, Time: time.Now().Unix()})
+	b, err := json.Marshal(dlMeta{Vod: j.Vod, Src: j.Src, Site: j.Site, VodID: j.VodID, Name: j.Name, Pic: j.pic, Time: time.Now().Unix()})
 	if err == nil {
 		_ = os.WriteFile(base+".meta.json", b, 0o644)
 	}
@@ -1324,6 +1328,7 @@ type dlItem struct {
 	Src         string       `json:"src"` // 点播源（空 = 旧版本下载，来源未知）
 	Name        string       `json:"name"`
 	Site        string       `json:"site,omitempty"`
+	VodID       string       `json:"vodId,omitempty"`
 	Pic         string       `json:"pic,omitempty"`
 	Files       []dlItemFile `json:"files"`
 	Size        int64        `json:"size"`
@@ -1396,7 +1401,7 @@ func dlScanDir(dir, vod, src string) []dlItem {
 		}
 		full := filepath.Join(dir, base)
 		if m, ok := metas[base]; ok {
-			it.Site, it.Pic = m.Site, m.Pic
+			it.Site, it.Pic, it.VodID = m.Site, m.Pic, m.VodID
 			if m.Src != "" {
 				it.Src = m.Src
 			}

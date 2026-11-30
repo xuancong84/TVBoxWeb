@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { historyMode } from '@/historyPrefs'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, imgUrl } from '@/api'
@@ -353,7 +354,8 @@ function refresh() {
 
     <div class="tab-body">
     <!-- 继续观看 -->
-    <template v-if="loading">
+    <template v-if="historyMode === 'none'"></template>
+    <template v-else-if="loading">
       <div class="section-title">继续观看</div>
       <SkeletonList type="card" :count="6" />
     </template>

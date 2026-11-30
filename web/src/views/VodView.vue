@@ -178,7 +178,7 @@ async function init() {
     }
   }
   if (siteKey.value) {
-    if (route.query.tid) {
+    if (route.query.tid || route.query.cat) {
       // 带着具体分类进来：分类/子分类归属要靠分类列表才能分清楚，这一种
       // 必须等分类回来才能发起正确的片单请求。
       await loadCategories()
@@ -236,6 +236,7 @@ function syncQuery() {
   const q: Record<string, string> = { ...(route.query as Record<string, string>) }
   q.site = siteKey.value
   const tid = currentTid()
+  delete q.cat
   if (tid) q.tid = tid; else delete q.tid
   if (curPage.value > 1) q.page = String(curPage.value); else delete q.page
   const fv = Object.fromEntries(Object.entries(filterVals.value).filter(([, v]) => v !== ''))
@@ -245,7 +246,14 @@ function syncQuery() {
 
 // 从 URL query 的 tid 参数选中对应分类
 function applyTidFromQuery() {
-  const tid = (route.query.tid as string) || ''
+  let tid = (route.query.tid as string) || ''
+  // 详情页带来的是分类名（可能多个，逗号等分隔）：恰好对上一个分类就选它，
+  // 多个/对不上就保持「全部」。
+  const names = ((route.query.cat as string) || '').split(/[,，、/|\s]+/).filter(Boolean)
+  if (!tid && names.length) {
+    const hit = new Set(categories.value.filter((c) => c.id !== '' && names.includes(c.name)).map((c) => c.id))
+    if (names.length === 1 && hit.size === 1) tid = [...hit][0]
+  }
   const cat = tid ? categories.value.find((c) => c.id === tid) : null
   if (cat) {
     if (cat.pid === '') {

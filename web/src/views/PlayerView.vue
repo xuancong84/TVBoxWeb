@@ -3121,8 +3121,8 @@ onUnmounted(() => {
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.96"/></svg>
             </button>
             <button class="m-play-btn" @click="togglePlay">
-              <svg v-if="!playing" viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
-              <svg v-else viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <svg v-if="!playing" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
+              <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
             </button>
             <button class="m-ctl-icon" title="快进 10 秒" @click="seekBy(1)">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-3.96"/></svg>
@@ -3173,8 +3173,8 @@ onUnmounted(() => {
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.96"/></svg>
         </button>
         <button class="m-play-btn" @click="togglePlay">
-          <svg v-if="!playing" viewBox="0 0 24 24" width="36" height="36" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
-          <svg v-else viewBox="0 0 24 24" width="36" height="36" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          <svg v-if="!playing" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
+          <svg v-else viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
         </button>
         <button class="m-ctl-icon" @click="seekBy(1)">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-3.96"/></svg>
@@ -3186,41 +3186,32 @@ onUnmounted(() => {
 
       <!-- 辅助按钮行 -->
       <div class="m-aux-controls">
-        <button class="m-aux-btn" @click="toggleMute">
+        <button class="m-aux-btn" :aria-label="muted ? '已静音' : Math.round(volume * 100) + '%'" :title="muted ? '已静音' : Math.round(volume * 100) + '%'" @click="toggleMute">
           <span class="m-aux-icon">{{ muted ? '🔇' : '🔊' }}</span>
-          <span>{{ muted ? '已静音' : Math.round(volume * 100) + '%' }}</span>
         </button>
-        <button v-if="!isLive && player.hasNext" class="m-aux-btn" @click="toggleAutoPlayNext">
+        <button v-if="!isLive && player.hasNext" class="m-aux-btn" :aria-label="autoPlayNext ? '自动连播' : '手动切集'" :title="autoPlayNext ? '自动连播' : '手动切集'" @click="toggleAutoPlayNext">
           <span class="m-aux-icon">{{ autoPlayNext ? '▶' : '⏸' }}</span>
-          <span>{{ autoPlayNext ? '自动连播' : '手动切集' }}</span>
         </button>
-        <button class="m-aux-btn" @click="openSpeedMenu">
+        <button class="m-aux-btn" aria-label="倍速" title="倍速" @click="openSpeedMenu">
           <span class="m-aux-icon">{{ rateLabel }}x</span>
-          <span>倍速</span>
         </button>
-        <button class="m-aux-btn" @click="showQ = !showQ" :title="qTitle">
+        <button class="m-aux-btn" aria-label="选择线路" :title="qTitle" @click="showQ = !showQ">
           <span class="m-aux-icon">⚙</span>
-          <span>选择线路</span>
         </button>
-        <button v-if="!isLive && player.count > 1" class="m-aux-btn" @click="showEps = true">
+        <button v-if="!isLive && player.count > 1" class="m-aux-btn" aria-label="选集" title="选集" @click="showEps = true">
           <span class="m-aux-icon">☷</span>
-          <span>选集</span>
         </button>
-        <button v-if="supportsCast()" class="m-aux-btn" @click="toggleCast">
+        <button v-if="supportsCast()" class="m-aux-btn" :aria-label="castConnected ? '断开投屏' : '投屏'" :title="castConnected ? '断开投屏' : '投屏'" @click="toggleCast">
           <span class="m-aux-icon">{{ castConnected ? '⇄' : '⤴' }}</span>
-          <span>{{ castConnected ? '断开投屏' : '投屏' }}</span>
         </button>
-        <button v-if="supportsPip()" class="m-aux-btn" @click="togglePip">
+        <button v-if="supportsPip()" class="m-aux-btn" :aria-label="isPip ? '退出PiP' : '画中画'" :title="isPip ? '退出PiP' : '画中画'" @click="togglePip">
           <span class="m-aux-icon">{{ isPip ? '▣' : '⧉' }}</span>
-          <span>{{ isPip ? '退出PiP' : '画中画' }}</span>
         </button>
-        <button class="m-aux-btn" @click="toggleFullscreen">
+        <button class="m-aux-btn" aria-label="全屏" title="全屏" @click="toggleFullscreen">
           <span class="m-aux-icon">⛶</span>
-          <span>全屏</span>
         </button>
-        <button class="m-aux-btn" @click="toggleCodecInfo">
+        <button class="m-aux-btn" aria-label="编码信息" title="编码信息" @click="toggleCodecInfo">
           <span class="m-aux-icon">ⓘ</span>
-          <span>编码信息</span>
         </button>
       </div>
     </div>
@@ -3655,14 +3646,14 @@ onUnmounted(() => {
      改成按内容自然高度（不放大），富余高度留给上面的视频区。 */
   flex: 0 0 auto;
   background: var(--surface);
-  padding: 12px 16px 16px;
+  padding: 6px 12px 8px;
   overflow-y: auto;
   /* 横屏或小屏时面板内容可能比可用空间高，给个上限并允许滚动，
      否则会顶出视口（body 是 overflow:hidden，溢出部分直接看不到）。 */
   max-height: 62dvh;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 4px;
 }
 
 .m-panel-title {
@@ -3671,8 +3662,8 @@ onUnmounted(() => {
   gap: 10px;
 }
 .m-back-btn {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   background: var(--card);
   border: none;
@@ -3700,8 +3691,8 @@ onUnmounted(() => {
   margin-top: 2px;
 }
 .m-icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   background: var(--card);
   border: none;
@@ -3724,7 +3715,7 @@ onUnmounted(() => {
 }
 .m-progress-wrap {
   flex: 1;
-  padding: 8px 0;
+  padding: 6px 0;
   cursor: pointer;
   touch-action: none;
 }
@@ -3750,12 +3741,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 8px 0;
+  gap: 14px;
+  padding: 0;
 }
 .m-ctl-icon {
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   border-radius: 8px;
   background: var(--card);
   border: none;
@@ -3767,8 +3758,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .m-play-btn {
-  width: 64px;
-  height: 64px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: var(--live);
   border: none;
@@ -3790,8 +3781,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 8px;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 4px;
   border-radius: 8px;
   background: var(--card);
   border: none;
@@ -3800,7 +3792,8 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .m-aux-icon {
-  font-size: 20px;
+  font-size: 18px;
+  line-height: 1.2;
 }
 
 /* 全屏时浮动 OSD */

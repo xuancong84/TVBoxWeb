@@ -18,9 +18,17 @@ func CacheRoot() string {
 	return d
 }
 
-// CacheDir 返回缓存根目录下的子目录（自动创建）。
+// CacheDir 返回某类缓存的目录（自动创建）：设置了 cache.dir.<sub> 用它，
+// 否则是缓存根目录下的 <sub> 子文件夹。
 func CacheDir(sub string) string {
 	d := filepath.Join(CacheRoot(), sub)
+	if o := strings.TrimSpace(Str("cache.dir." + sub)); o != "" {
+		if abs, err := filepath.Abs(o); err == nil {
+			d = abs
+		} else {
+			d = o
+		}
+	}
 	_ = os.MkdirAll(d, 0o755)
 	return d
 }

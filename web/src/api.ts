@@ -415,8 +415,9 @@ export const api = {
     force = false,
     src = '',
     site = '',
-    pic = ''
-  ) => post<{ added: number; dir: string; conflicts?: string[] }>('/download', { vod, items, force, src, site, pic }),
+    pic = '',
+    vodId = ''
+  ) => post<{ added: number; dir: string; conflicts?: string[] }>('/download', { vod, items, force, src, site, pic, vodId }),
   downloadLocal: (vod: string, name: string, src = '') =>
     get<{ url: string }>(
       `/download/local?vod=${encodeURIComponent(vod)}&name=${encodeURIComponent(name)}&src=${encodeURIComponent(src)}`

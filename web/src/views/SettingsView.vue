@@ -135,7 +135,7 @@ const navItems: { key: NavKey; label: string }[] = [
 // 保存后写入项目根目录 config.json。
 interface SysItem {
   key: string; group: string; label: string; desc?: string; kind: 'int' | 'text' | 'bool'
-  secret?: boolean
+  secret?: boolean; placeholder?: string
   unit?: string; def: number; min?: number; max?: number; env?: string; restart?: boolean
 }
 const sysSchema = ref<SysItem[]>([])
@@ -1249,7 +1249,7 @@ async function clearHistory() {
             <div v-if="sysNeedRestart" class="sys-warn">含需重启生效的项：保存后请重启后端。</div>
             <div v-for="g in sysMainGroups" :key="g.name" class="card sys-card">
               <div class="sys-group">{{ g.name }}</div>
-              <div v-for="it in g.items" :key="it.key" class="sys-item">
+              <div class="sys-grid"><div v-for="it in g.items" :key="it.key" class="sys-item" :class="{ 'sys-wide': it.kind === 'text' }">
                 <div class="sys-item-head">
                   <span class="srow-title">{{ it.label }}<span v-if="it.restart" class="sys-tag">需重启</span><span v-if="sysOverrides.includes(it.key)" class="sys-tag over">命令行已指定，覆盖此项</span></span>
                   <span v-if="it.kind === 'int'" class="sys-input">
@@ -1263,17 +1263,17 @@ async function clearHistory() {
                   </span>
                 </div>
                 <input v-if="it.kind === 'text' && it.secret" v-model="sysVals[it.key]" class="sys-text sys-line" type="password" autocomplete="new-password" placeholder="留空表示不设置" />
-                <input v-else-if="it.kind === 'text' && it.key === 'launch.data'" v-model="sysVals[it.key]" class="sys-text sys-line" spellcheck="false" placeholder="data" />
-                <textarea v-else-if="it.kind === 'text'" v-model="sysVals[it.key]" class="sys-text" rows="3" spellcheck="false"
+                <input v-else-if="it.kind === 'text' && it.placeholder" v-model="sysVals[it.key]" class="sys-text sys-line" spellcheck="false" :placeholder="it.placeholder" />
+                <textarea v-else-if="it.kind === 'text'" v-model="sysVals[it.key]" class="sys-text" :rows="it.key === 'ssh.jump' || it.key === 'srv.addr' ? 3 : 1" spellcheck="false"
                   :placeholder="it.env ? `留空使用环境变量 ${it.env}` : it.key === 'srv.addr' ? '留空 = :8090；例如 127.0.0.1:8090, 192.168.1.10:9000' : '留空使用自动查找'"></textarea>
-                <div v-if="it.desc" class="srow-dim sys-desc">{{ it.desc }}</div>
+                <div v-if="it.desc" class="srow-dim sys-desc" :title="it.desc">{{ it.desc }}</div>
                 <div v-if="it.key === 'ssh.jump'" class="sys-test">
                   <span class="chip" @click="testJump">{{ sysTesting ? '测试中…' : '测试连通' }}</span>
                   <div v-for="r in sysTest || []" :key="r.cmd" class="sys-test-row" :class="r.ok ? 'ok' : 'bad'">
                     {{ r.ok ? '✓' : '✗' }} {{ r.cmd }} · {{ r.ms }}ms<span v-if="r.error"> · {{ r.error }}</span>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </div>
             <div class="card sys-card">
               <div class="sys-group sys-group-bar">
@@ -1281,7 +1281,7 @@ async function clearHistory() {
                 <span class="chip" :class="{ active: !sysRestarting }" @click="!sysRestarting && restartBackend()">{{ sysRestarting ? '重启中…' : '重启后端' }}</span>
               </div>
               <div v-if="sysListening.length" class="sys-item"><span class="srow-dim">当前实际监听：{{ sysListening.join('，') }}</span></div>
-              <div v-for="it in sysLaunchItems" :key="it.key" class="sys-item">
+              <div class="sys-grid"><div v-for="it in sysLaunchItems" :key="it.key" class="sys-item" :class="{ 'sys-wide': it.kind === 'text' }">
                 <div class="sys-item-head">
                   <span class="srow-title">{{ it.label }}<span v-if="it.restart" class="sys-tag">需重启</span><span v-if="sysOverrides.includes(it.key)" class="sys-tag over">命令行已指定，覆盖此项</span></span>
                   <span v-if="it.kind === 'int'" class="sys-input">
@@ -1295,11 +1295,11 @@ async function clearHistory() {
                   </span>
                 </div>
                 <input v-if="it.kind === 'text' && it.secret" v-model="sysVals[it.key]" class="sys-text sys-line" type="password" autocomplete="new-password" placeholder="留空表示不设置" />
-                <input v-else-if="it.kind === 'text' && it.key === 'launch.data'" v-model="sysVals[it.key]" class="sys-text sys-line" spellcheck="false" placeholder="data" />
-                <textarea v-else-if="it.kind === 'text'" v-model="sysVals[it.key]" class="sys-text" rows="3" spellcheck="false"
+                <input v-else-if="it.kind === 'text' && it.placeholder" v-model="sysVals[it.key]" class="sys-text sys-line" spellcheck="false" :placeholder="it.placeholder" />
+                <textarea v-else-if="it.kind === 'text'" v-model="sysVals[it.key]" class="sys-text" :rows="it.key === 'ssh.jump' || it.key === 'srv.addr' ? 3 : 1" spellcheck="false"
                   :placeholder="it.env ? `留空使用环境变量 ${it.env}` : it.key === 'srv.addr' ? '留空 = :8090；例如 127.0.0.1:8090, 192.168.1.10:9000' : '留空使用自动查找'"></textarea>
-                <div v-if="it.desc" class="srow-dim sys-desc">{{ it.desc }}</div>
-              </div>
+                <div v-if="it.desc" class="srow-dim sys-desc" :title="it.desc">{{ it.desc }}</div>
+              </div></div>
             </div>
           </template>
         </template>
@@ -1983,8 +1983,21 @@ async function clearHistory() {
 .sys-bar-btns { display:flex; gap:8px; }
 .sys-warn { color: var(--warn); font-size: 13px; margin: 0 0 10px; }
 .sys-card { margin-bottom: 14px; }
-.sys-group { padding: 12px 18px 4px; font-size: 13px; color: var(--selected); }
-.sys-item { padding: 10px 18px; border-top: 1px solid rgba(255,255,255,0.08); }
+.sys-group { padding: 10px 18px 4px; font-size: 13px; color: var(--selected); }
+.sys-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 18px; padding: 0 18px; }
+.sys-item { padding: 7px 0; border-top: 1px solid rgba(255,255,255,0.08); min-width: 0; }
+.sys-item:not(.sys-wide) .sys-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: 12px; }
+/* 文本类（路径等）占整行：标签在左、输入框在右，说明另起一行缩进对齐 */
+.sys-wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(150px, 230px) 1fr; column-gap: 12px; align-items: center; }
+.sys-wide .sys-text { margin-top: 0; }
+.sys-wide .sys-desc { grid-column: 2; }
+.sys-wide .sys-test { grid-column: 2; }
+@media (max-width: 640px) {
+  .sys-grid { padding: 0 14px; grid-template-columns: 1fr; }
+  .sys-wide { grid-template-columns: 1fr; }
+  .sys-wide .sys-text { margin-top: 6px; }
+  .sys-wide .sys-desc, .sys-wide .sys-test { grid-column: 1; }
+}
 .sys-item-head { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .sys-tag { margin-left: 8px; font-size: 11px; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; }
 .sys-input { display:flex; align-items:center; gap:6px; }

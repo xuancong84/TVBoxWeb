@@ -18,7 +18,7 @@ const route = useRoute()
 const router = useRouter()
 // 点「点播源」：进入点播页并选中这个源（点播页读 ?site=）
 function openSite() {
-  if (siteKey && siteKey !== 'webdav') router.push({ name: 'vod', query: { site: siteKey } })
+  if (siteKey && siteKey !== 'webdav') router.push({ name: 'vod', query: { site: siteKey, ...(vod.value?.typeName ? { cat: vod.value.typeName } : {}) } })
 }
 const app = useAppStore()
 const player = usePlayerStore()
@@ -268,6 +268,8 @@ const convertibleEps = computed(() =>
 const converting = computed(() =>
   dlJobs.value.some((j) => j.kind === 'convert' && j.vod === vod.value?.name && (j.src || '') === dlSrc.value && (j.status === 'queued' || j.status === 'running'))
 )
+// 当前线路里已有本地文件的集
+const localEps = computed(() => (lines.value[curLine.value]?.eps || []).filter((e) => localKinds.value[e.name]).map((e) => e.name))
 const convDlg = ref(false)
 const convNames = ref<string[]>([]) // 本次要转换的集（全部或单集）
 function openConvert(names: string[]) {
@@ -416,7 +418,7 @@ function play(epIndex: number, resume = false) {
 async function submitDownload(items: { name: string; urls: string[] }[]) {
   if (!vod.value || !items.length) return
   try {
-    let r = await api.download(vod.value.name, items, false, dlSrc.value, siteKey, vod.value.pic || '')
+    let r = await api.download(vod.value.name, items, false, dlSrc.value, siteKey, vod.value.pic || '', vodId)
     if (r.conflicts?.length) {
       const c = r.conflicts
       const what = c.length === 1 ? `「${c[0]}」` : `${c.length} 集（${c.slice(0, 3).join('、')}${c.length > 3 ? '…' : ''}）`
@@ -429,7 +431,7 @@ async function submitDownload(items: { name: string; urls: string[] }[]) {
       } catch {
         return // 取消
       }
-      r = await api.download(vod.value.name, items, true, dlSrc.value, siteKey, vod.value.pic || '')
+      r = await api.download(vod.value.name, items, true, dlSrc.value, siteKey, vod.value.pic || '', vodId)
     }
     app.showTip(`已加入下载队列：${r.added} 集 → ${r.dir}`)
     loadDl()
@@ -482,12 +484,34 @@ async function redownloadEp(e: { name: string; url: string; urls: string[] }) {
     return
   }
   try {
-    const r = await api.download(vod.value.name, [epPayload(e)], true, dlSrc.value, siteKey, vod.value.pic || '')
+    const r = await api.download(vod.value.name, [epPayload(e)], true, dlSrc.value, siteKey, vod.value.pic || '', vodId)
     app.showTip(`已加入下载队列：${r.added} 集 → ${r.dir}`)
     loadDl()
   } catch (err) {
     app.showTip(humanizeApiError(err))
   }
+}
+// 删除已下载的集（磁盘上的全部文件）；names 为本线路里已有本地文件的集
+async function deleteDownloaded(names: string[]) {
+  if (!vod.value || !names.length) return
+  const what = names.length === 1 ? `「${names[0]}」` : `${names.length} 集`
+  try {
+    await ElMessageBox.confirm(`将从磁盘删除${what}已下载的所有文件，此操作不可恢复。`, '删除已下载', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
+  try {
+    const r = await api.downloadDelete(vod.value.name, dlSrc.value, names, 'all')
+    app.showTip(r.busy ? `已删除 ${r.removed} 集，${r.busy} 集正在处理中未删除` : `已删除 ${r.removed} 集`)
+  } catch (err) {
+    app.showTip(humanizeApiError(err))
+  }
+  loadLocal()
+  loadDl()
 }
 async function cancelEpDownload(name: string) {
   const j = dlByEp.value.get(name)
@@ -533,6 +557,7 @@ const ctxItems = computed<CtxItem[]>(() => {
       disabled: !(hasFfmpeg.value && localKinds.value[e.name] === 'hls') || convBusy,
       run: () => openConvert([e.name])
     },
+    { label: '删除已下载', disabled: !local, run: () => deleteDownloaded([e.name]) },
     { label: '删除 m3u8 缓存', disabled: !cachedUrls.value.has(e.url), run: () => dropEpCache(e) }
   ]
 })
@@ -633,9 +658,12 @@ function resumePlay() {
           <el-button v-if="histPos > 0" type="primary" @click="resumePlay">
             继续播放{{ watchedEp >= 0 ? ' · 第' + (watchedEp + 1) + '集' : '' }}
           </el-button>
-          <el-button :type="histPos > 0 ? 'default' : 'primary'" @click="toggleFav">{{ isFav ? '已收藏' : '收藏' }}</el-button>
+          <el-button v-if="favMode !== 'none'" :type="histPos > 0 ? 'default' : 'primary'" @click="toggleFav">{{ isFav ? '已收藏' : '收藏' }}</el-button>
           <el-button v-if="hasFfmpeg && convertibleEps.length" :disabled="converting" @click="openConvert(convertibleEps)">
             {{ converting ? '转换中…' : '转换为 MP4（' + convertibleEps.length + ' 集）' }}
+          </el-button>
+          <el-button v-if="localEps.length" type="danger" plain @click="deleteDownloaded(localEps)">
+            删除已下载（{{ localEps.length }} 集）
           </el-button>
           <el-button v-if="lines.length" @click="downloadAll">
             {{ dlOverall !== null ? '下载中 ' + dlOverall + '%' : lines[curLine].eps.length > 1 ? '下载全部 ' + lines[curLine].eps.length + ' 集' : '下载' }}
