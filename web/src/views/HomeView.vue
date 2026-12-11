@@ -368,7 +368,7 @@ function refresh() {
           <span class="more" @click="router.push('/history')">全部 ›</span>
         </div>
       </div>
-      <div class="continue-row" :style="{ gridTemplateColumns: `repeat(${gridCols}, 1fr)` }">
+      <div class="continue-row" :style="{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }">
         <a
           v-for="h in history.slice(0, 20)"
           :key="h.siteKey + h.vodId"

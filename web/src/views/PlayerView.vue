@@ -1925,15 +1925,49 @@ function togglePlay() {
   }
 }
 
+// 点画面左/右四分之一：单击快退/快进 10 秒，双击 60 秒；
+// 中间一半：单击暂停/继续，双击全屏。直播没有进度，整个画面都当中间处理。
+const seekFlash = ref<'' | 'back' | 'fwd'>('')
+let seekFlashTimer = 0
+const seekFlashText = ref('10 秒')
+let lastSideClick = { t: 0, zone: '' }
+function surfaceZone(e: MouseEvent): '' | 'back' | 'fwd' {
+  if (isLive || !prepared.value) return ''
+  const el = e.currentTarget as HTMLElement | null
+  if (!el) return ''
+  const r = el.getBoundingClientRect()
+  if (r.width <= 0) return ''
+  const x = (e.clientX - r.left) / r.width
+  return x < 0.25 ? 'back' : x > 0.75 ? 'fwd' : ''
+}
 // 点画面：控制条收着时先唤出，再点才切播放/暂停。
-function onSurfaceClick() {
+function onSurfaceClick(e?: MouseEvent) {
   // 点弹窗外面关掉选集：这一下 click 会冒泡到画面上，不能当成播放/暂停
   if (showEps.value || Date.now() - epsClosedAt < 400) return
+  const zone = e ? surfaceZone(e) : ''
+  if (zone) {
+    const now = Date.now()
+    // 单击先立刻跳 10 秒；同侧 400ms 内的第二下（双击）再补 50 秒，合计 60 秒
+    const dup = lastSideClick.zone === zone && now - lastSideClick.t < 400
+    lastSideClick = { t: dup ? 0 : now, zone }
+    seekBy(zone === 'back' ? -1 : 1, dup ? 50000 : SEEK_STEP)
+    seekFlash.value = zone
+    seekFlashText.value = dup ? '60 秒' : '10 秒'
+    clearTimeout(seekFlashTimer)
+    seekFlashTimer = window.setTimeout(() => (seekFlash.value = ''), 600)
+    popOsd()
+    return
+  }
   if (!osdShown.value) {
     popOsd()
     return
   }
   togglePlay()
+}
+
+function onSurfaceDblclick(e: MouseEvent) {
+  if (surfaceZone(e)) return // 左右两侧的双击已经当作跳转处理了
+  toggleFullscreen()
 }
 
 // 鼠标一动界面就会弹出来，紧接着的那一下点击如果照常处理，就会误点到
@@ -2136,13 +2170,13 @@ function onVolUp() {
   window.removeEventListener('pointercancel', onVolUp)
 }
 
-function seekBy(dir: number) {
+function seekBy(dir: number, ms = SEEK_STEP) {
   const vid = videoEl.value
   if (!vid || !prepared.value || isLive) return
   // 转封装模式下 vid.currentTime 是从 seek 起点算起的相对时间，
   // 必须加上 remuxSeek 偏移才是整片里的绝对位置，否则前后跳会越跳越偏。
   const base = remuxMode.value ? remuxSeek.value : 0
-  let t = base + vid.currentTime + (dir * SEEK_STEP) / 1000
+  let t = base + vid.currentTime + (dir * ms) / 1000
   if (t < 0) t = 0
   if (durMs.value > 0 && t > durMs.value / 1000 - 1) t = durMs.value / 1000 - 1
   applySeek(t)
@@ -2836,10 +2870,11 @@ onUnmounted(() => {
     @mousemove="onMouseMove"
     @click.capture="onRevealGuard"
     @click="onSurfaceClick"
-    @dblclick="toggleFullscreen"
+    @dblclick="onSurfaceDblclick"
   >
     <video ref="videoEl" class="video" :style="{ objectFit: scaleFit }"></video>
 
+    <div v-if="seekFlash" class="seek-flash" :class="seekFlash">{{ seekFlash === 'back' ? '« ' + seekFlashText : seekFlashText + ' »' }}</div>
     <!-- 中央播放/暂停图标 -->
     <transition name="flash">
       <div v-if="playFlash" class="play-flash">{{ playFlash === 'play' ? '▶' : '❚❚' }}</div>
@@ -2934,9 +2969,9 @@ onUnmounted(() => {
         <span class="time">{{ dragging ? fmtMs(previewMs) : fmtMs(curMs) }}</span>
         <div class="controls">
           <button class="ctl" @click="switchEpisode(-1)">{{ isLive ? '上一台' : '上一集' }}</button>
-          <button class="ctl" @click="seekBy(-1)">−10 秒</button>
+          <button class="ctl" title="快退 10 秒（也可单击画面左侧四分之一；双击 60 秒）" @click="seekBy(-1)">−10 秒</button>
           <button class="ctl primary" @click="togglePlay">{{ playPauseText }}</button>
-          <button class="ctl" @click="seekBy(1)">+10 秒</button>
+          <button class="ctl" title="快进 10 秒（也可单击画面右侧四分之一；双击 60 秒）" @click="seekBy(1)">+10 秒</button>
           <button class="ctl" @click="switchEpisode(1)">{{ isLive ? '下一台' : '下一集' }}</button>
           <button class="ctl" @click="toggleMute">{{ muteText }}</button>
           <div class="vol-slider" @pointerdown="onVolDown">
@@ -3051,7 +3086,7 @@ onUnmounted(() => {
     <div
       class="m-video-wrap"
       @click="onSurfaceClick"
-      @dblclick="toggleFullscreen"
+      @dblclick="onSurfaceDblclick"
       @touchstart="onTouchStart"
       @touchmove="onTouchMove"
       @touchend="onTouchEnd"
@@ -3078,6 +3113,7 @@ onUnmounted(() => {
 
       <!-- 播放/暂停动画 -->
       <transition name="flash">
+        <div v-if="seekFlash" class="seek-flash" :class="seekFlash">{{ seekFlash === 'back' ? '« ' + seekFlashText : seekFlashText + ' »' }}</div>
         <div v-if="playFlash" class="play-flash" style="font-size:56px">{{ playFlash === 'play' ? '▶' : '❚❚' }}</div>
       </transition>
 
@@ -3117,14 +3153,14 @@ onUnmounted(() => {
             <span class="m-time">{{ fmtMs(curMs) }}</span>
             <!-- 这两个是「快退/快进 10 秒」，图标要用回转箭头，
                  原来画的是「上/下一集」的双三角，和实际功能不符，容易误导。 -->
-            <button class="m-ctl-icon" title="快退 10 秒" @click="seekBy(-1)">
+            <button class="m-ctl-icon" title="快退 10 秒（也可单击画面左侧四分之一；双击 60 秒）" @click="seekBy(-1)">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.96"/></svg>
             </button>
             <button class="m-play-btn" @click="togglePlay">
               <svg v-if="!playing" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
               <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
             </button>
-            <button class="m-ctl-icon" title="快进 10 秒" @click="seekBy(1)">
+            <button class="m-ctl-icon" title="快进 10 秒（也可单击画面右侧四分之一；双击 60 秒）" @click="seekBy(1)">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-.49-3.96"/></svg>
             </button>
             <span class="m-time">{{ durMs > 0 ? fmtMs(durMs) : (isLive ? '直播' : '--:--') }}</span>
@@ -3320,6 +3356,19 @@ onUnmounted(() => {
   color: rgba(255, 255, 255, 0.9);
   pointer-events: none;
 }
+.seek-flash {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 18px;
+  pointer-events: none;
+}
+.seek-flash.back { left: 8%; }
+.seek-flash.fwd { right: 8%; }
 .flash-enter-active, .flash-leave-active { transition: opacity 0.3s; }
 .flash-enter-from, .flash-leave-to { opacity: 0; }
 

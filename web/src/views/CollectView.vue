@@ -348,7 +348,7 @@ async function onImportFile(e: Event) {
         </div>
         </div>
 
-        <div v-if="filteredFavs.length" class="grid" :style="{ gridTemplateColumns: `repeat(${gridCols}, 1fr)` }">
+        <div v-if="filteredFavs.length" class="grid" :style="{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }">
           <div
             v-for="f in filteredFavs" :key="f.siteKey + f.vodId" class="item"
             :class="{ selected: isSelected(f) }"
@@ -548,7 +548,7 @@ async function onImportFile(e: Event) {
   padding: 0 12px;
 }
 
-.item { cursor: pointer; }
+.item { cursor: pointer; min-width: 0; }
 .item.selected .poster {
   border-color: var(--primary, #409eff);
 }
@@ -578,7 +578,10 @@ async function onImportFile(e: Event) {
 
 .poster {
   position: relative;
-  aspect-ratio: 2 / 3;
+  /* 同 VodCard：padding-bottom 固定 2:3，图片绝对定位铺满，
+     原图尺寸再怪也不会撑变卡片 */
+  height: 0;
+  padding-bottom: 150%;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--card);
@@ -586,7 +589,7 @@ async function onImportFile(e: Event) {
   transition: border-color 0.15s;
 }
 .item:hover .poster { border-color: rgba(255,255,255,0.5); }
-.poster img { width: 100%; height: 100%; object-fit: cover; }
+.poster img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .item-overlay {
   position: absolute;

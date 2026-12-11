@@ -37,10 +37,59 @@ function endLoad() {
   }, 160)
 }
 
+/**
+ * 返回时还原滚动位置：首页/收藏/历史等页面的列表是异步加载的，路由切换完成时
+ * 内容还没渲染出来，页面高度不够，直接滚会被夹到顶部。这里等到页面够高
+ * （或最多 4 秒）再交给 vue-router 去滚。
+ */
+// 点播/首页/搜索/历史/收藏这些页面是 .tab-body 内部滚动（不是 window），
+// keep-alive 的页面被缓存时 DOM 摘下来，scrollTop 也会丢，所以离开时按路由记下来，
+// 后退（popstate）回来时等内容够高了再还原。
+const SCROLLERS = ['.tab-body:not(.tab-body--split)', '.collect-main']
+const savedInner = new Map<string, number[]>()
+function saveInnerScroll(key: string) {
+  const arr = SCROLLERS.map((sel) => (document.querySelector(sel) as HTMLElement | null)?.scrollTop || 0)
+  if (arr.some((n) => n > 0)) savedInner.set(key, arr)
+  else savedInner.delete(key)
+}
+function restoreInnerScroll(key: string) {
+  const arr = savedInner.get(key)
+  if (!arr) return
+  SCROLLERS.forEach((sel, i) => {
+    const top = arr[i]
+    if (!top) return
+    const t0 = Date.now()
+    const tick = () => {
+      const el = document.querySelector(sel) as HTMLElement | null
+      if (el && el.scrollHeight >= top + el.clientHeight && el.clientHeight > 0) el.scrollTop = top
+      else if (Date.now() - t0 < 4000) setTimeout(tick, 80)
+      else if (el) el.scrollTop = top
+    }
+    tick()
+  })
+}
+
+function restoreScroll(pos: { left?: number; top?: number }) {
+  const top = pos.top || 0
+  if (top <= 0) return pos
+  return new Promise<{ left?: number; top?: number }>((resolve) => {
+    const t0 = Date.now()
+    const tick = () => {
+      const h = document.documentElement.scrollHeight
+      if (h >= top + window.innerHeight || Date.now() - t0 > 4000) resolve(pos)
+      else setTimeout(tick, 80)
+    }
+    tick()
+  })
+}
+
 const router = createRouter({
   history: createWebHashHistory(),
   scrollBehavior(to, from, savedPosition) {
-    if (savedPosition) return savedPosition
+    if (savedPosition) {
+      restoreInnerScroll(to.fullPath)
+      return restoreScroll(savedPosition)
+    }
     if (to.hash) return { el: to.hash, behavior: 'smooth' }
     // 换页回顶部；同页只换 query（筛选/翻页）时保持当前滚动位置
     if (to.path === from.path) return undefined
@@ -72,7 +121,8 @@ router.beforeResolve(() => beginLoad())
 router.afterEach(() => endLoad())
 router.onError(() => endLoad())
 
-router.beforeEach((to) => {
+router.beforeEach((to, from) => {
+  if (from.fullPath !== to.fullPath) saveInnerScroll(from.fullPath)
   if (to.name === 'collect' && favMode.value === 'none') return { name: 'home', replace: true }
   if (to.name === 'history' && historyMode.value === 'none') return { name: 'home', replace: true }
 })

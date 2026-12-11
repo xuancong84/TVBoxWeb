@@ -510,19 +510,64 @@ func (c *Cms) SearchCtx(ctx context.Context, kw string) []model.Vod {
 }
 
 func (c *Cms) pickList(txt string) []model.Vod {
+	items, _ := c.pickPage(txt)
+	return items
+}
+
+// pickPage 同 pickList，额外返回站源声明的总页数（没声明则 0）。
+func (c *Cms) pickPage(txt string) ([]model.Vod, int) {
 	if c.site.Type == 0 || looksXML(txt) {
-		return listFromXML(txt, 1, c.site).Items
+		pg := listFromXML(txt, 1, c.site)
+		return pg.Items, pg.PageCount
 	}
 	root, err := parse(txt)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	root = Root(root)
 	var out []model.Vod
 	for _, it := range root.List {
 		out = append(out, c.toVod(it))
 	}
-	return out
+	return out, int(root.PageCount)
+}
+
+// SearchAllCtx 在单个站源内搜索并翻完所有结果页（最多 maxPages 页）。
+// 站源一页通常只有 20 条左右，SearchCtx 只取第一页，不够「筛选片名」用。
+func (c *Cms) SearchAllCtx(ctx context.Context, kw string, maxPages int) []model.Vod {
+	if c.isPy() {
+		return c.pySearch(ctx, kw)
+	}
+	e := urlEncode(kw)
+	var all []model.Vod
+	seen := map[string]bool{}
+	for pg := 1; pg <= maxPages && ctx.Err() == nil; pg++ {
+		var items []model.Vod
+		var pc int
+		txt, err := fetchCtx(ctx, c.u(fmt.Sprintf("ac=videolist&wd=%s&pg=%d", e, pg)), ttlList(), sysconf.Dur("to.cms_search"))
+		if err == nil {
+			items, pc = c.pickPage(txt)
+		}
+		if len(items) == 0 && pg == 1 && ctx.Err() == nil {
+			if txt2, err2 := fetchCtx(ctx, c.u(fmt.Sprintf("wd=%s&pg=%d", e, pg)), ttlList(), sysconf.Dur("to.cms_search")); err2 == nil {
+				items, pc = c.pickPage(txt2)
+			}
+		}
+		fresh := 0
+		for _, v := range items {
+			k := v.ID + "\x00" + v.Name
+			if !seen[k] {
+				seen[k] = true
+				all = append(all, v)
+				fresh++
+			}
+		}
+		// 没有新内容（有的站忽略 pg 参数，每页都返回第一页）或已到最后一页就停
+		if fresh == 0 || (pc > 0 && pg >= pc) {
+			break
+		}
+	}
+	return all
 }
 
 func (c *Cms) toVod(j model.JVod) model.Vod {

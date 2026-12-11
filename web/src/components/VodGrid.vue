@@ -230,7 +230,7 @@ onUnmounted(() => {
       class="vod-grid"
       :style="{
         transform: useVirtual ? `translateY(${offsetY}px)` : undefined,
-        gridTemplateColumns: `repeat(${gridCols}, 1fr)`
+        gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`
       }"
     >
       <VodCard

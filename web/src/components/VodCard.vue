@@ -106,6 +106,7 @@ const subsTitle = computed(() => {
 <style scoped>
 .vod-card {
   display: block;
+  min-width: 0; /* 防止长标题把网格列撑宽 */
   color: inherit;
   text-decoration: none;
   cursor: pointer;
@@ -227,9 +228,13 @@ const subsTitle = computed(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere; /* 英文/数字长串也能折行 */
 }
 .meta {
   margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   color: var(--dim);
 }

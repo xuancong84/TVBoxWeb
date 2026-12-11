@@ -1128,7 +1128,7 @@ func hVodSiteSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	c := cms.New(*site)
 	t0 := time.Now()
-	list := c.SearchCtx(r.Context(), kw)
+	list := rankByName(c.SearchAllCtx(r.Context(), kw, 50), kw)
 	ms := int(time.Since(t0).Milliseconds())
 	store.RecordSiteRequest(siteKey, true, ms)
 	ok(w, list)
@@ -2584,3 +2584,49 @@ func absURL(base, ref string) string {
 }
 
 var _ = fmt.Sprintf
+
+// rankByName 按片名与关键词的相关度从高到低排序，丢掉相关度为 0 的。
+// 完全相同 > 前缀 > 包含 > 关键词里一半以上的字都出现在片名中（按比例）。
+func rankByName(list []model.Vod, kw string) []model.Vod {
+	k := []rune(strings.ToLower(strings.TrimSpace(kw)))
+	if len(k) == 0 {
+		return list
+	}
+	ks := string(k)
+	type sv struct {
+		v model.Vod
+		s float64
+	}
+	var out []sv
+	for _, v := range list {
+		name := strings.ToLower(v.Name)
+		var sc float64
+		switch {
+		case name == ks:
+			sc = 100
+		case strings.HasPrefix(name, ks):
+			sc = 80
+		case strings.Contains(name, ks):
+			sc = 60
+		default:
+			hit := 0
+			for _, r := range k {
+				if strings.ContainsRune(name, r) {
+					hit++
+				}
+			}
+			if f := float64(hit) / float64(len(k)); f >= 0.5 {
+				sc = f * 50
+			}
+		}
+		if sc > 0 {
+			out = append(out, sv{v, sc})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].s > out[j].s })
+	res := make([]model.Vod, len(out))
+	for i, o := range out {
+		res[i] = o.v
+	}
+	return res
+}
