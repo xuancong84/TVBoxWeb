@@ -399,7 +399,7 @@ export const api = {
   search: (kw: string, signal?: AbortSignal) => get<{ list: Vod[]; sites: number; total: number }>(`/search?kw=${encodeURIComponent(kw)}`, signal),
   // 搜索改成边搜边出：start 立即拿到 session id（不等任何站源返回），
   // poll 取目前为止的结果快照 + 进度，直到 finished=true。
-  searchStart: (kw: string) => post<{ id: string; total: number }>('/search/start', { kw }),
+  searchStart: (kw: string, limit?: number) => post<{ id: string; total: number }>('/search/start', { kw, limit }),
   searchPoll: (id: string, signal?: AbortSignal) =>
     get<{ list: Vod[]; total: number; done: number; sites: number; finished: boolean }>(
       `/search/poll?id=${encodeURIComponent(id)}`,

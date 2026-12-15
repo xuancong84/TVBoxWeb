@@ -4,7 +4,7 @@
 // 编译进每个组件实例的 setup() 闭包，每次该组件重新挂载（比如没有 keep-alive
 // 时「返回」会销毁重建组件）都会重新执行一遍，缓存就被悄悄清空重建了。
 import type { Vod } from '@/types'
-export interface CachedResult { results: Vod[]; siteInfo: string }
+export interface CachedResult { results: Vod[]; siteInfo: string; limit?: number }
 export const searchCache = new Map<string, CachedResult>()
 
 // 把缓存落到 localStorage，整页刷新也不丢——只持久化「最近搜过」里仍然
@@ -47,6 +47,22 @@ const router = useRouter()
 const app = useAppStore()
 
 const kw = ref('')
+// 每个站源最多展示的条数（默认 20），按站源内的相关性顺序取前 N；持久化到 localStorage
+const topN = ref(Math.max(1, Number(localStorage.getItem('yz_search_topn')) || 20))
+// 输入框里正在编辑的值；失焦（或回车）时才生效，避免边敲边重新搜索
+const topNInput = ref<number | undefined>(topN.value)
+function applyTopN() {
+  const v = Math.max(1, Math.floor(Number(topNInput.value) || 20))
+  topNInput.value = v
+  if (v === topN.value) return
+  topN.value = v
+  try { localStorage.setItem('yz_search_topn', String(v)) } catch { /* ignore */ }
+  // 上限调大后，已有结果是按旧上限取的，需要重搜；调小只需重新截取（grouped 自动更新）
+  if (searched.value && lastSearched && searchFinished.value) {
+    const cached = searchCache.get(lastSearched)
+    if (!cached || (cached.limit ?? 20) < v) void doSearch(lastSearched)
+  }
+}
 const results = ref<Vod[]>([])
 const searching = ref(false)
 const searched = ref(false)
@@ -106,8 +122,10 @@ const grouped = computed(() => {
     if (!map.has(key)) map.set(key, [])
     map.get(key)!.push(v)
   }
-  return [...map.entries()]
+  const n = topN.value > 0 ? topN.value : 20
+  return [...map.entries()].map(([k, v]) => [k, n ? v.slice(0, n) : v] as [string, Vod[]])
 })
+const shownCount = computed(() => grouped.value.reduce((a, [, v]) => a + v.length, 0))
 
 // 搜索结果相关性排序（模糊匹配）
 function rankResults(list: Vod[], word: string): Vod[] {
@@ -142,7 +160,8 @@ async function doSearch(k?: string, force = false) {
 
   if (!force) {
     const cached = searchCache.get(word)
-    if (cached) {
+    // 缓存是按更小的每源上限搜的，现在上限调大了就得重搜
+    if (cached && (cached.limit ?? 20) >= topN.value) {
       // 取消上一次还没搜完的搜索，缓存命中不该被它迟到的结果覆盖
       searchGen++
       results.value = cached.results
@@ -173,7 +192,7 @@ async function runLiveSearch(word: string) {
   let id: string
   let total: number
   try {
-    const r = await api.searchStart(word)
+    const r = await api.searchStart(word, topN.value)
     id = r.id
     total = r.total
   } catch (e: any) {
@@ -200,7 +219,7 @@ async function runLiveSearch(word: string) {
       if (r.finished) {
         searching.value = false
         siteInfo.value = `${r.sites}/${r.total} 个站源有响应`
-        searchCache.set(word, { results: results.value, siteInfo: siteInfo.value })
+        searchCache.set(word, { results: results.value, siteInfo: siteInfo.value, limit: topN.value })
         persistSearchCache(keywords.value)
         return
       }
@@ -275,9 +294,9 @@ function onInput() {
     <div class="tab-head">
     <TopBar />
     <div class="search-box">
+      <div class="search-row">
       <el-input
         v-model="kw"
-        size="large"
         placeholder="输入片名，回车搜索（支持拼音首字母，如 sgyy → 三国演义）"
         clearable
         @keyup.enter="doSearch()"
@@ -288,6 +307,20 @@ function onInput() {
           <el-button :loading="searching" @click="doSearch(undefined, true)">搜索</el-button>
         </template>
       </el-input>
+      <label class="topn-label">每个源显示个数</label>
+      <el-input-number
+        v-model="topNInput"
+        class="topn"
+        :min="1"
+        :max="999"
+        :step="5"
+        :controls="false"
+        @blur="applyTopN"
+        @keyup.enter="applyTopN"
+        placeholder="每源前N"
+        title="每个站源最多显示的条数"
+      />
+      </div>
       <!-- 拼音输入提示 -->
       <div v-if="isPinyin && !searched" class="pinyin-hint">
         检测到字母输入，将按「拼音首字母」匹配，如 sgyy → 三国演义
@@ -340,7 +373,7 @@ function onInput() {
           正在搜索…{{ searchDone }}/{{ searchTotal }} 个站源已返回
         </span>
         <span v-else-if="siteInfo" class="count">{{ siteInfo }}</span>
-        <span v-if="results.length" class="count">共 {{ results.length }} 条</span>
+        <span v-if="results.length" class="count">共 {{ shownCount }} 条</span>
       </div>
       <!-- 还没出第一批结果：骨架屏；一旦有结果就直接展示，不用等全部站源返回 -->
       <SkeletonList v-if="searching && !results.length" type="search" :count="10" />
@@ -358,9 +391,15 @@ function onInput() {
 </template>
 
 <style scoped>
+.search-row { display: flex; gap: 8px; align-items: center; }
+.search-row > .el-input { flex: 1; min-width: 0; }
+.topn { width: 84px; flex: none; }
+.search-row :deep(.el-input__inner),
+.search-row :deep(.el-input-group__append .el-button),
+.search-row :deep(.el-input-number .el-input__inner) { font-size: var(--el-font-size-base); }
+.topn-label { flex: none; font-size: var(--el-font-size-base); color: var(--el-text-color-regular, #606266); white-space: nowrap; }
 .search-box {
   padding: 16px 24px;
-  max-width: 640px;
 }
 .pinyin-hint {
   margin-top: 6px;

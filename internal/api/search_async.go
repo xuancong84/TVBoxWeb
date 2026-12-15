@@ -74,13 +74,23 @@ func sweepSearchSessions() {
 // hSearchStart POST {kw}：立即起一轮多站并发搜索并返回 session id。
 func hSearchStart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Kw string `json:"kw"`
+		Kw    string `json:"kw"`
+		Limit int    `json:"limit"` // 每个站源最多返回条数（0=默认 20）
 	}
 	if err := body(r, &req); err != nil || strings.TrimSpace(req.Kw) == "" {
 		fail(w, 400, "缺少关键词")
 		return
 	}
 	kw := strings.TrimSpace(req.Kw)
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 999 {
+		limit = 999
+	}
+	// 站源一页通常 20 条左右，要更多就得翻页
+	pages := (limit + 19) / 20
 
 	sites := dedupSites(store.ActiveSites())
 	var searchable []model.Site
@@ -131,7 +141,15 @@ func hSearchStart(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			c := cms.New(s)
-			vods := c.SearchCtx(ctx, kw)
+			var vods []model.Vod
+			if pages <= 1 {
+				vods = c.SearchCtx(ctx, kw)
+			} else {
+				vods = c.SearchAllCtx(ctx, kw, pages)
+			}
+			if len(vods) > limit {
+				vods = vods[:limit]
+			}
 			sess.mu.Lock()
 			sess.done++
 			if len(vods) > 0 {

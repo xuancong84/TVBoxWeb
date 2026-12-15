@@ -1909,7 +1909,8 @@ function markSkip(kind: 'intro' | 'outro') {
 
 // ---------- 播放控制 ----------
 
-function togglePlay() {
+function togglePlay() { togglePlayImpl(false) }
+function togglePlayImpl(keepHidden: boolean) {
   const vid = videoEl.value
   if (!vid || !prepared.value) return
   // 用户主动操作播放，先把连播倒计时撤掉
@@ -1917,11 +1918,11 @@ function togglePlay() {
   if (vid.paused) {
     vid.play()
     flashPlay('play')
-    popOsd()
+    if (!keepHidden) popOsd()
   } else {
     vid.pause()
     flashPlay('pause')
-    showOsd.value = true
+    if (!keepHidden) showOsd.value = true
   }
 }
 
@@ -2804,8 +2805,10 @@ function onKey(e: KeyboardEvent) {
   const k = e.key.toLowerCase()
   if (e.key === ' ' || e.key === 'Enter') {
     e.preventDefault()
-    if (!osdShown.value) popOsd()
-    else togglePlay()
+    // 全屏且界面已隐藏：空格直接暂停/继续，不用先唤出界面再按一次
+    const hiddenFs = !osdShown.value && isFullscreen.value && e.key === ' '
+    if (!osdShown.value && !hiddenFs) popOsd()
+    else togglePlayImpl(hiddenFs) // 界面保持隐藏，只靠中央的暂停/播放图标反馈
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault()
     if (isLive) switchEpisode(-1)
@@ -2875,6 +2878,9 @@ onUnmounted(() => {
     <video ref="videoEl" class="video" :style="{ objectFit: scaleFit }"></video>
 
     <div v-if="seekFlash" class="seek-flash" :class="seekFlash">{{ seekFlash === 'back' ? '« ' + seekFlashText : seekFlashText + ' »' }}</div>
+    <!-- 界面隐藏时（如全屏）调音量：控制条里的音量数字看不到，这里在播放器内弹一个提示。
+         不能用全局 showTip——它在全屏元素之外，全屏时不可见。 -->
+    <div v-if="showVol && !osdShown" class="vol-toast">音量 {{ volPct }}</div>
     <!-- 中央播放/暂停图标 -->
     <transition name="flash">
       <div v-if="playFlash" class="play-flash">{{ playFlash === 'play' ? '▶' : '❚❚' }}</div>
@@ -3366,6 +3372,19 @@ onUnmounted(() => {
   color: #fff;
   font-size: 18px;
   pointer-events: none;
+}
+.vol-toast {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 18px;
+  pointer-events: none;
+  z-index: 5;
 }
 .seek-flash.back { left: 8%; }
 .seek-flash.fwd { right: 8%; }
