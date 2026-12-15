@@ -372,5 +372,13 @@ function onNavClick(path: string, e: MouseEvent) {
   .desktop-only { display: none !important; }
   .mobile-only { display: flex !important; }
   .mobile-menu { display: block; }
+  /* 手机：压缩顶栏高度与标题字号 */
+  .topbar { padding: 4px 56px 3px 10px; gap: 2px 8px; }
+  .logo { gap: 6px; }
+  .logo-badge, .logo-icon { width: 28px; height: 28px; border-radius: 7px; }
+  .title { font-size: 24px; }
+  .mobile-nav-item { font-size: 24px; padding: 10px 18px; }
+  .mobile-menu-inner { top: 48px; }
+  .nav-item { font-size: 18px; padding: 2px 8px; }
 }
 </style>

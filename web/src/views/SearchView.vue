@@ -505,6 +505,11 @@ function onInput() {
 
 /* ===== 移动端响应式 ===== */
 @media (max-width: 640px) {
+  /* 手机：搜索框独占一行，「每个源显示个数」换到下一行，避免输入框被挤窄 */
+  .search-box { padding: 12px 24px; }
+  .search-row { flex-wrap: wrap; row-gap: 8px; }
+  .search-row > .el-input { flex: 1 1 100%; }
+  .topn-label { flex: 1 1 auto; }
   .top { padding: 8px 16px; gap: 8px; }
   .hints { padding: 0 16px; }
   .hint-item { font-size: 13px; padding: 8px 10px; }
