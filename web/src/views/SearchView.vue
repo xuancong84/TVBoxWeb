@@ -235,6 +235,15 @@ async function runLiveSearch(word: string) {
   void poll()
 }
 
+// 停止当前搜索：保留已出的结果，不写缓存（结果不完整）
+function stopSearch() {
+  searchGen++ // 让还在飞的 start/poll 安静退出
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0 }
+  searching.value = false
+  searchFinished.value = true
+  siteInfo.value = results.value.length ? '已停止搜索' : ''
+}
+
 function clearKw() {
   searchGen++ // 停掉还在轮询的搜索，别让它迟到的结果把清空后的空页面重新填上
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0 }
@@ -304,7 +313,8 @@ function onInput() {
         @clear="clearKw"
       >
         <template #append>
-          <el-button :loading="searching" @click="doSearch(undefined, true)">搜索</el-button>
+          <el-button v-if="searching" type="danger" plain @click="stopSearch">停止</el-button>
+          <el-button v-else @click="doSearch(undefined, true)">搜索</el-button>
         </template>
       </el-input>
       <label class="topn-label">每个源显示个数</label>

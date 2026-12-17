@@ -172,7 +172,17 @@ async function playItem(it: DownloadItem) {
     const r = await api.downloadLocal(it.vod, it.name, it.src)
     if (!r.url) return app.showTip('找不到可播放的文件（可能是 mkv 等浏览器不支持的格式，先转为 MP4）')
     const title = `${it.vod} ${it.name}`
-    player.set([{ name: it.name, url: r.url, urls: [r.url] }], 0, title, false, true)
+    // 播放列表 = 同一部剧同一来源下所有可播放的已下载集（已按集名排好序），
+    // 这样播放页的上一集/下一集只在已下载的集之间跳。
+    const sibs = items.value
+      .filter((x) => x.vod === it.vod && x.src === it.src && (x.playable || x.name === it.name))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh', { numeric: true }))
+    const urls = await Promise.all(
+      sibs.map((x) => (x.name === it.name ? Promise.resolve(r.url) : api.downloadLocal(x.vod, x.name, x.src).then((v) => v.url || '').catch(() => '')))
+    )
+    const eps = sibs.map((x, i) => ({ name: x.name, url: urls[i], urls: [urls[i]] })).filter((e) => e.url)
+    const idx = Math.max(0, eps.findIndex((e) => e.name === it.name))
+    player.set(eps, idx, it.vod, false, true)
     router.push({ name: 'play', query: { url: r.url, title, site: 'direct', id: '', from: 'downloads', direct: '1' } })
   } catch (e) {
     app.showTip(humanizeApiError(e))

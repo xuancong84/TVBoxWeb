@@ -650,6 +650,7 @@ let lastSaveMs = 0
  * 必须在第一次 proxiedFinal() 之前就位，转封装流才能一次从目标位置起转。
  */
 let pendingResumeMs = 0
+let pendingIntroStart = false // 起播点是「跳过片头」自动设的，不是续播
 let saveTimer = 0 // savePos 防抖 timer
 
 // ===== Seek 防抖优化（三层防抖）=====
@@ -1146,7 +1147,16 @@ async function initPlayer() {
   // 以及 URL 的 ?pos=（自动换源时跨页传过来）。
   // 换源后新源的 vodId 是新的，本地还没有这条播放历史，
   // 光靠 player.seek 无从得知进度，只能靠 ?pos= 带过来。
-  const startMs = player.seek > 0 ? player.seek : urlResumeMs
+  let startMs = player.seek > 0 ? player.seek : urlResumeMs
+  // 有「跳过片头」且没有续播位置：直接把起播点定在片头之后，
+  // 这样 hls.js / 转封装从一开始就只请求片头之后的内容，
+  // 而不是先把开头的分片拉下来、等 loadedmetadata 之后再 seek 过去
+  // （两批请求同时在飞，跳过片头就被拖慢了）。
+  pendingIntroStart = false
+  if (startMs <= 0 && !isLive && !introDone && introSkipSec.value > 0) {
+    startMs = introSkipSec.value * 1000
+    pendingIntroStart = true
+  }
   if (startMs > 0 && !isLive) {
     pendingResumeMs = startMs
     player.seek = 0
@@ -1196,6 +1206,8 @@ async function initPlayer() {
             fragLoadingRetryDelay: 500
           } // 直播：最多缓冲 30s，重试收紧到「快速认输」
         : { maxBufferLength: 30 }                                      // 点播：缓冲 30s 保流畅
+      // 续播 / 跳过片头：直接从目标位置开始加载分片，不去拉开头
+      if (!isLive && pendingResumeMs > 0) hlsCfg.startPosition = pendingResumeMs / 1000
       const h = new HlsCls(hlsCfg)
       hls = h
       h.loadSource(src)
@@ -1430,6 +1442,22 @@ function bindVideoEvents(vid: HTMLVideoElement) {
     if (pendingResumeMs > 0 && !isLive) {
       const ms = pendingResumeMs
       pendingResumeMs = 0
+      const introAuto = pendingIntroStart
+      pendingIntroStart = false
+      if (introAuto) {
+        // 自动跳过片头：不是续播，不弹「继续播放」提示，也不再显示跳过按钮
+        introDone = true
+        if (durMs.value > 0 && ms >= durMs.value - 30000) {
+          // 片头设置比整集还长：从头播
+          if (remuxMode.value) { remuxSeek.value = 0; initPlayer() } else { curMs.value = 0; vid.currentTime = 0 }
+        } else {
+          curMs.value = ms
+          lastSaveMs = ms
+          if (!remuxMode.value) { vid.currentTime = ms / 1000; vid.play().catch(() => {}) }
+          app.showTip('已跳过片头 ' + fmtSec(introSkipSec.value))
+        }
+        return
+      }
       // 进度可能超出这一集的真实时长：换源时尤其常见 ——
       // 原源这一集 40 分钟，新源剪成 30 分钟，旧进度 35:00 落到了片尾之外，
       // 直接跳过去会立刻触发「播完→连播下一集」，用户莫名其妙跳到后几集。
@@ -1808,9 +1836,6 @@ function setScale(mode: number) {
   scaleMode.value = mode
   app.showTip('画面比例：' + scaleNames[mode])
 }
-
-// 跳过片头/片尾档位设置
-const SKIP_PRESETS = [0, 15, 30, 60, 90]
 
 /**
  * 保存当前这部剧的片头片尾设置。
@@ -2805,8 +2830,8 @@ function onKey(e: KeyboardEvent) {
   const k = e.key.toLowerCase()
   if (e.key === ' ' || e.key === 'Enter') {
     e.preventDefault()
-    // 全屏且界面已隐藏：空格直接暂停/继续，不用先唤出界面再按一次
-    const hiddenFs = !osdShown.value && isFullscreen.value && e.key === ' '
+    // 界面已隐藏（全屏或非全屏）：空格直接暂停/继续，不用先唤出界面再按一次
+    const hiddenFs = !osdShown.value && e.key === ' '
     if (!osdShown.value && !hiddenFs) popOsd()
     else togglePlayImpl(hiddenFs) // 界面保持隐藏，只靠中央的暂停/播放图标反馈
   } else if (e.key === 'ArrowLeft') {
@@ -2830,6 +2855,13 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     const d = e.key === '<' || e.key === ',' ? -0.05 : 0.05
     setPlaybackRate(Math.min(2, Math.max(0.5, playbackRate.value + d)))
+  } else if (!isLive && (k === 'p' || e.key === 'PageUp')) {
+    // 点播：P / PageUp 上一集，N / PageDown 下一集（没有就由 switchEpisode 提示）
+    e.preventDefault()
+    switchEpisode(-1)
+  } else if (!isLive && (k === 'n' || e.key === 'PageDown')) {
+    e.preventDefault()
+    switchEpisode(1)
   } else if (k === 'm') toggleMute()
   else if (k === 'f') toggleFullscreen()
   else if (k === 'p') {

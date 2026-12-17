@@ -4,7 +4,7 @@
 // 从 PlayerView.vue 抽出以消除模板里几乎完全重复的两段。
 import type { QLevel } from '@/utils/quality'
 import { AUTO, TOP, labelOfLevel } from '@/utils/quality'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { SubtitleTrack } from '@/composables/usePlayerSubtitles'
 
 const props = withDefaults(defineProps<{
@@ -79,7 +79,33 @@ const emit = defineEmits<{
   (e: 'skip-reset'): void
 }>()
 
-const SKIP_PRESETS = [0, 15, 30, 60, 90]
+// 跳过片头/片尾：滑条 0~300 秒，数字框不设上限（>300 时滑条停在最右）。
+// 拖动过程中只更新本地显示，松手才提交，避免每动一格就发一次保存请求。
+const skipDrag = ref<{ intro?: number; outro?: number }>({})
+function skipVal(kind: 'intro' | 'outro'): number {
+  return skipDrag.value[kind] ?? (kind === 'intro' ? props.introSkipSec : props.outroSkipSec)
+}
+function onSlide(kind: 'intro' | 'outro', e: Event) {
+  skipDrag.value = { ...skipDrag.value, [kind]: Number((e.target as HTMLInputElement).value) }
+}
+function commitSkip(kind: 'intro' | 'outro', v: number) {
+  const { [kind]: _drop, ...rest } = skipDrag.value
+  skipDrag.value = rest
+  if (kind === 'intro') emit('intro-skip', v)
+  else emit('outro-skip', v)
+}
+function onSlideEnd(kind: 'intro' | 'outro', e: Event) {
+  commitSkip(kind, Number((e.target as HTMLInputElement).value))
+}
+function onNum(kind: 'intro' | 'outro', e: Event) {
+  const el = e.target as HTMLInputElement
+  const n = Math.floor(Number(el.value))
+  if (!isFinite(n) || n < 0 || el.value.trim() === '') {
+    el.value = String(skipVal(kind)) // 非法输入：还原
+    return
+  }
+  commitSkip(kind, n)
+}
 const SUB_DELAYS = [-500, 0, 500]
 const SUB_SIZES = [16, 20, 26, 32]
 
@@ -184,29 +210,57 @@ function delayLabel(d: number) {
       <div class="q-section">跳过片头 / 片尾 · 本剧</div>
       <div class="skip-row">
         <span class="skip-label">片头</span>
-        <div class="seg">
-          <button
-            v-for="s in SKIP_PRESETS"
-            :key="'i' + s"
-            type="button"
-            class="seg-item"
-            :class="{ active: props.introSkipSec === s }"
-            @click="emit('intro-skip', s)"
-          >{{ s === 0 ? '关' : s + '秒' }}</button>
+        <div class="skip-ctl">
+          <input
+            type="range"
+            class="skip-slider"
+            min="0"
+            max="300"
+            step="1"
+            :value="Math.min(300, skipVal('intro'))"
+            @input="onSlide('intro', $event)"
+            @change="onSlideEnd('intro', $event)"
+          />
+          <input
+            type="number"
+            class="skip-num"
+            min="0"
+            step="1"
+            inputmode="numeric"
+            :value="skipVal('intro')"
+            title="秒，0 = 关；不设上限"
+            @change="onNum('intro', $event)"
+            @keydown.stop
+          />
+          <span class="skip-unit">秒</span>
         </div>
         <button type="button" class="seg-mark" @click="emit('mark-skip', 'intro')">标当前</button>
       </div>
       <div class="skip-row">
         <span class="skip-label">片尾</span>
-        <div class="seg">
-          <button
-            v-for="s in SKIP_PRESETS"
-            :key="'o' + s"
-            type="button"
-            class="seg-item"
-            :class="{ active: props.outroSkipSec === s }"
-            @click="emit('outro-skip', s)"
-          >{{ s === 0 ? '关' : s + '秒' }}</button>
+        <div class="skip-ctl">
+          <input
+            type="range"
+            class="skip-slider"
+            min="0"
+            max="300"
+            step="1"
+            :value="Math.min(300, skipVal('outro'))"
+            @input="onSlide('outro', $event)"
+            @change="onSlideEnd('outro', $event)"
+          />
+          <input
+            type="number"
+            class="skip-num"
+            min="0"
+            step="1"
+            inputmode="numeric"
+            :value="skipVal('outro')"
+            title="秒，0 = 关；不设上限"
+            @change="onNum('outro', $event)"
+            @keydown.stop
+          />
+          <span class="skip-unit">秒</span>
         </div>
         <button type="button" class="seg-mark" @click="emit('mark-skip', 'outro')">标当前</button>
       </div>
@@ -339,29 +393,57 @@ function delayLabel(d: number) {
       <div class="m-q-section">跳过片头 / 片尾 · 本剧</div>
       <div class="skip-row">
         <span class="skip-label">片头</span>
-        <div class="seg">
-          <button
-            v-for="s in SKIP_PRESETS"
-            :key="'mi' + s"
-            type="button"
-            class="seg-item"
-            :class="{ active: props.introSkipSec === s }"
-            @click="emit('intro-skip', s)"
-          >{{ s === 0 ? '关' : s + '秒' }}</button>
+        <div class="skip-ctl">
+          <input
+            type="range"
+            class="skip-slider"
+            min="0"
+            max="300"
+            step="1"
+            :value="Math.min(300, skipVal('intro'))"
+            @input="onSlide('intro', $event)"
+            @change="onSlideEnd('intro', $event)"
+          />
+          <input
+            type="number"
+            class="skip-num"
+            min="0"
+            step="1"
+            inputmode="numeric"
+            :value="skipVal('intro')"
+            title="秒，0 = 关；不设上限"
+            @change="onNum('intro', $event)"
+            @keydown.stop
+          />
+          <span class="skip-unit">秒</span>
         </div>
         <button type="button" class="seg-mark" @click="emit('mark-skip', 'intro')">标当前</button>
       </div>
       <div class="skip-row">
         <span class="skip-label">片尾</span>
-        <div class="seg">
-          <button
-            v-for="s in SKIP_PRESETS"
-            :key="'mo' + s"
-            type="button"
-            class="seg-item"
-            :class="{ active: props.outroSkipSec === s }"
-            @click="emit('outro-skip', s)"
-          >{{ s === 0 ? '关' : s + '秒' }}</button>
+        <div class="skip-ctl">
+          <input
+            type="range"
+            class="skip-slider"
+            min="0"
+            max="300"
+            step="1"
+            :value="Math.min(300, skipVal('outro'))"
+            @input="onSlide('outro', $event)"
+            @change="onSlideEnd('outro', $event)"
+          />
+          <input
+            type="number"
+            class="skip-num"
+            min="0"
+            step="1"
+            inputmode="numeric"
+            :value="skipVal('outro')"
+            title="秒，0 = 关；不设上限"
+            @change="onNum('outro', $event)"
+            @keydown.stop
+          />
+          <span class="skip-unit">秒</span>
         </div>
         <button type="button" class="seg-mark" @click="emit('mark-skip', 'outro')">标当前</button>
       </div>
@@ -559,6 +641,30 @@ function delayLabel(d: number) {
   color: #fff;
   font-weight: 600;
 }
+.skip-ctl {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+}
+.skip-slider { flex: 1 1 auto; min-width: 0; accent-color: var(--live); }
+.skip-num {
+  flex: 0 0 auto;
+  width: 64px;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 6px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--txt);
+  font-size: 14px;
+  font-family: inherit;
+}
+.skip-unit { flex: 0 0 auto; font-size: 13px; color: var(--dim); }
 /* 「标当前」独立成一个按钮，高度与分段条齐平，便于单点 */
 .seg-mark {
   flex: 0 0 auto;
