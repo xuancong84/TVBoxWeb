@@ -387,15 +387,21 @@ func hM3u8Drop(w http.ResponseWriter, r *http.Request) {
 	if req.URL != "" {
 		req.URLs = append(req.URLs, req.URL)
 	}
-	if len(req.URLs) > 3000 {
-		req.URLs = req.URLs[:3000]
+	ok(w, map[string]any{"ok": true, "dropped": dropCachedURLs(req.URLs)})
+}
+
+// dropCachedURLs 丢弃这些地址相关的解析结果缓存和 m3u8 缓存（含主列表的子流），返回丢弃的 m3u8 条数。
+// 传原始地址或解析后的地址都行。播放页「重试」和致命错误都会用到。
+func dropCachedURLs(urls []string) int {
+	if len(urls) > 3000 {
+		urls = urls[:3000]
 	}
 	n := 0
 	m3c.mu.Lock()
 	defer m3c.mu.Unlock()
 	cacheInit()
 	targets := map[string]bool{}
-	for _, u := range req.URLs {
+	for _, u := range urls {
 		targets[u] = true
 		if e := m3c.r[u]; e != nil {
 			targets[e.R.URL] = true
@@ -429,7 +435,7 @@ func hM3u8Drop(w http.ResponseWriter, r *http.Request) {
 			n++
 		}
 	}
-	ok(w, map[string]any{"ok": true, "dropped": n})
+	return n
 }
 
 // fixPlayableURL 对应前端 PlayerView.fixPlayable：没有扩展名的地址补 /index.m3u8。

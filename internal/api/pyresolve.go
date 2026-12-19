@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -38,10 +39,11 @@ func resolvePyPlay(ctx context.Context, tok string) resolve.Resolved {
 		return resolve.Resolved{URL: tok, Via: "站源解析失败：" + err.Error()}
 	}
 	var r struct {
-		Parse  any            `json:"parse"`
-		URL    any            `json:"url"`
-		Header map[string]any `json:"header"`
-		Host   string         `json:"host"`
+		Parse  any    `json:"parse"`
+		JX     any    `json:"jx"`
+		URL    any    `json:"url"`
+		Header any    `json:"header"`
+		Host   string `json:"host"`
 	}
 	if json.Unmarshal(raw, &r) != nil {
 		return resolve.Resolved{URL: tok, Via: "站源返回格式错误"}
@@ -59,10 +61,15 @@ func resolvePyPlay(ctx context.Context, tok string) resolve.Resolved {
 		}
 	}
 	if u == "" {
-		return resolve.Resolved{URL: tok, Via: "站源没有返回播放地址"}
+		return resolve.Resolved{URL: tok, Via: "站源没有返回播放地址：" + truncStr(string(raw), 300)}
 	}
 	hdr := map[string]string{}
-	for k, v := range r.Header {
+	// 个别站源把 header 返回成 JSON 字符串（drpy 的 JSON.stringify），这里统一成对象
+	hm, _ := r.Header.(map[string]any)
+	if hs, ok := r.Header.(string); ok && strings.HasPrefix(strings.TrimSpace(hs), "{") {
+		_ = json.Unmarshal([]byte(hs), &hm)
+	}
+	for k, v := range hm {
 		if s, ok := v.(string); ok {
 			hdr[k] = s
 		}
@@ -70,7 +77,8 @@ func resolvePyPlay(ctx context.Context, tok string) resolve.Resolved {
 	if q, isLocal := pyspider.LocalProxyQuery(u); isLocal {
 		return resolve.Resolved{URL: pyspider.ProxyToken(key, q), Header: hdr, Via: site.Name + "（本地代理）", OK: true}
 	}
-	if fmt.Sprint(r.Parse) == "1" {
+	// jx=1 且给的是网页地址（不是媒体地址）：同样要交给解析接口，不能当成真实流直接播
+	if fmt.Sprint(r.Parse) == "1" || (fmt.Sprint(r.JX) == "1" && !isMediaURL(u)) {
 		// 相对地址按规则的 host 补全
 		if !strings.HasPrefix(u, "http") && strings.HasPrefix(r.Host, "http") {
 			if b, err := url.Parse(r.Host); err == nil {
@@ -149,6 +157,10 @@ func servePyProxy(w http.ResponseWriter, r *http.Request, tok string) {
 		_, _ = w.Write([]byte(rewriteM3u8(txt, "", "", tokenFrom(r))))
 		return
 	}
+	if off := fakeImageTSOffset(body); off > 0 {
+		body = body[off:]
+		pr.Mime = "video/mp2t"
+	}
 	if pr.Mime != "" {
 		w.Header().Set("Content-Type", pr.Mime)
 	}
@@ -216,4 +228,37 @@ func sniffPage(ctx context.Context, page string, hdr map[string]string) (string,
 		return strings.ReplaceAll(m, `\/`, "/"), true
 	}
 	return "", false
+}
+
+func truncStr(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// fakeImageTSOffset 识别「伪装成图片」的 TS 分片：开头是 PNG/JPEG/GIF 文件头，后面才是真正的 TS 数据。
+// 原生播放器（ExoPlayer 等）能容忍前面的垃圾字节，浏览器里的 hls.js 不行。
+// 返回真正 TS 数据的起始偏移；不是这种分片返回 0。只在前 2KB 里找连续 5 个间隔 188 字节的 0x47 同步字节。
+func fakeImageTSOffset(b []byte) int {
+	isImg := bytes.HasPrefix(b, []byte("\x89PNG")) || bytes.HasPrefix(b, []byte{0xff, 0xd8, 0xff}) || bytes.HasPrefix(b, []byte("GIF8"))
+	if !isImg {
+		return 0
+	}
+	for i := 1; i < 2048 && i+188*5 < len(b); i++ {
+		if b[i] != 0x47 {
+			continue
+		}
+		ok := true
+		for k := 1; k <= 5; k++ {
+			if b[i+188*k] != 0x47 {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return i
+		}
+	}
+	return 0
 }

@@ -22,7 +22,12 @@ export function splitLines(from: string, playUrl: string): Line[] {
         name = seg.slice(0, p).trim()
         url = seg.slice(p + 1).trim()
       }
-      if (url && url.includes('://')) {
+      // 个别站源把整段地址做了 URL 编码（https%3A%2F%2F…），先还原
+      if (url && !url.includes('://') && /%3a%2f%2f/i.test(url)) {
+        try { url = decodeURIComponent(url) } catch {}
+      }
+      // pyplay: 是 Python 站源的播放令牌，由 /api/resolve 解析，没有 ://
+      if (url && (url.includes('://') || url.startsWith('pyplay:'))) {
         line.eps.push({ name, url, urls: [url] })
       }
     })

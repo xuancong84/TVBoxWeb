@@ -538,6 +538,9 @@ func dlGet(ctx context.Context, target string, hdr map[string]string) (*http.Res
 	}
 	req.Header.Set("User-Agent", httpc.WebUA)
 	req.Header.Set("Accept", "*/*")
+	if ref := defaultReferer(target); ref != "" {
+		req.Header.Set("Referer", ref)
+	}
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}

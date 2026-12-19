@@ -99,6 +99,9 @@ const remuxSeek = ref(0)
 // 无扩展名/判不出容器的文件播失败后，是否已经试过转封装兜底。
 // 只试一次：转封装也失败就直接报错，否则会在两个分支之间来回弹。
 let remuxFallbackTried = false
+// 用户点「重试」后：下一次解析让后端丢弃缓存重新解析；代理地址带一次性参数绕开浏览器 HTTP 缓存
+let freshResolve = false
+let proxyBust = 0
 
 let rawUrl = rawUrl0
 let finalUrl = ''
@@ -942,6 +945,19 @@ function fixPlayable(u: string): string {
   return u
 }
 
+// Python 站源的本地代理令牌（pyproxy:<站源>:<query>，见后端 pyspider.ProxyToken）里没有 .m3u8 字样，
+// 但 query 里带着 type=m3u8 / 原始地址：解出来判断，否则会被当成普通视频交给 <video> 而播不了。
+function isPyProxyHls(u: string): boolean {
+  if (!u.startsWith('pyproxy:')) return false
+  try {
+    const b = u.split(':')[2] || ''
+    const q = atob(b.replace(/-/g, '+').replace(/_/g, '/'))
+    return /type=m3u8|\.m3u8/i.test(q)
+  } catch {
+    return false
+  }
+}
+
 function isDirectUrl(u: string): boolean {
   const lu = u.toLowerCase()
   return ['.m3u8', '.mp4', '.flv', '.mkv', '.ts', '.m4v'].some((e) => lu.includes(e))
@@ -1049,7 +1065,9 @@ async function resolveUrl(skipLiveProbe = false) {
     }
   }
   try {
-    const r = await api.resolve(rawUrl)
+    const fresh = freshResolve
+    freshResolve = false
+    const r = await api.resolve(rawUrl, fresh)
     via.value = r.via
     finalUrl = fixPlayable(r.url)
     if (!r.ok) hint.value = '未能解析出真实播放地址（' + r.via + '），仍尝试直接播放'
@@ -1154,7 +1172,7 @@ function proxiedFinal(forceRemux = false): string {
   // 无论直连还是走 /api/proxy 都必须带上。
   // 之前写成 directMode ? auth : undefined —— 网盘走的是普通代理模式，
   // 代理拿不到认证 → 上游 401 → <video> 触发 error → 被误报成「视频解码失败」。
-  return proxied(finalUrl, auth, !isLive && siteKey !== 'webdav')
+  return proxied(finalUrl, auth, !isLive && siteKey !== 'webdav', proxyBust)
 }
 
 async function initPlayer() {
@@ -1202,7 +1220,7 @@ async function initPlayer() {
   // 看不出扩展名，常见于虎牙/斗鱼这类转播镜像）时，hls.js 会把这段二进制
   // 数据硬当成 m3u8 manifest 解析，必然失败——现在把「是不是直播」和
   // 「是不是 m3u8」拆成两个独立判断，直播但不是 m3u8 的交给 initMpegtsPlayer。
-  if (src.includes('.m3u8') || via.value === '补全 m3u8') {
+  if (src.includes('.m3u8') || via.value === '补全 m3u8' || isPyProxyHls(finalUrl)) {
     const HlsCls = await loadHls()
     if (HlsCls.isSupported()) {
       // 缓冲策略：直播追求低延迟用小缓冲 + 限制最大缓冲防内存膨胀；
@@ -2562,6 +2580,11 @@ async function switchLine(url: string, auto = false) {
 
 function retry() {
   destroyPlayer()
+  // 清掉所有缓存、重新取一切：后端解析结果 + m3u8 缓存（旧的解析地址也一并丢），浏览器 HTTP 缓存靠一次性参数绕开
+  freshResolve = true
+  proxyBust = Date.now()
+  const stale = [rawUrl, finalUrl].filter(Boolean)
+  if (stale.length) api.m3u8CacheDropMany(stale).catch(() => {})
   hlsRecover = 0
   lineFatalTotal = 0
   triedLines = new Set()

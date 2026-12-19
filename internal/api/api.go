@@ -1258,11 +1258,15 @@ func hSuggest(w http.ResponseWriter, r *http.Request) {
 
 func hResolve(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URL string `json:"url"`
+		URL   string `json:"url"`
+		Fresh bool   `json:"fresh"` // 播放页「重试」：先丢弃这个地址的解析/m3u8 缓存，强制重新解析
 	}
 	if err := body(r, &req); err != nil {
 		fail(w, 400, "参数错误")
 		return
+	}
+	if req.Fresh {
+		dropCachedURLs([]string{req.URL})
 	}
 	if cr, hit := resolveGet(req.URL); hit {
 		ok(w, cr)
@@ -2340,6 +2344,9 @@ func hProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Header.Set("User-Agent", httpc.WebUA)
 	req.Header.Set("Accept", "*/*")
+	if ref := defaultReferer(target); ref != "" {
+		req.Header.Set("Referer", ref)
+	}
 	if auth != "" {
 		req.Header.Set("Authorization", "Basic "+auth)
 	}
@@ -2630,4 +2637,20 @@ func rankByName(list []model.Vod, kw string) []model.Vod {
 		res[i] = o.v
 	}
 	return res
+}
+
+// defaultReferer 按域名补上游要求的 Referer：B 站的 CDN（bilivideo.com 等）没有 B 站 Referer 一律 403。
+// 只对已知域名生效，其它站点不加。
+func defaultReferer(target string) string {
+	u, err := url.Parse(target)
+	if err != nil {
+		return ""
+	}
+	h := strings.ToLower(u.Hostname())
+	for _, suf := range []string{".bilivideo.com", ".bilivideo.cn", ".bilibili.com", ".hdslb.com", ".mountaintoys.cn"} {
+		if strings.HasSuffix(h, suf) {
+			return "https://www.bilibili.com"
+		}
+	}
+	return ""
 }

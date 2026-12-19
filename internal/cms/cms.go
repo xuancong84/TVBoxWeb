@@ -939,7 +939,13 @@ func SplitLines(from, playURL string) []model.Line {
 				ep.Name = strings.TrimSpace(seg[:p])
 				ep.URL = strings.TrimSpace(seg[p+1:])
 			}
-			if ep.URL != "" && strings.Contains(ep.URL, "://") {
+			// 个别站源把整段地址做了 URL 编码（https%3A%2F%2F…），先还原
+			if !strings.Contains(ep.URL, "://") && strings.Contains(strings.ToLower(ep.URL), "%3a%2f%2f") {
+				if d, err := url.QueryUnescape(ep.URL); err == nil {
+					ep.URL = d
+				}
+			}
+			if ep.URL != "" && (strings.Contains(ep.URL, "://") || strings.HasPrefix(ep.URL, "pyplay:")) {
 				ln.Eps = append(ln.Eps, ep)
 			}
 		}

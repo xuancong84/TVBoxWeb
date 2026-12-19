@@ -48,6 +48,35 @@ function viaRelay(url, method, H, body) {
   } catch { return null; }
 }
 
+// 「软」地区封锁：HTTP 200，但响应体是个很小的地区限制提示（如 B 站 {"code":-10403,"message":"抱歉您所在地区不可观看！"}）。
+// 只看 <4KB 的响应，视频数据不会被它命中。
+const softGeo = (b) => b.length > 0 && b.length < 4096 && /-10403|所在地区不可|地区.{0,8}(不可|无法|限制|不支持)|not available in your (region|country)/i.test(b.toString('utf8'));
+
+// B 站 playurl 接口主地址常是 PCDN 节点（*.mountaintoys.cn:4483 / mcdn / szbdyd），境外服务器往往连不上，
+// 而 backup_url 里的 bilivideo.com 官方 CDN 能直连。站源只取主地址，所以这里把 PCDN 地址换到备用列表末尾，
+// 让可用的地址排第一。只改 JSON 里的地址顺序，不碰视频数据。
+const isPcdn = (u) => /mountaintoys\.cn|\.mcdn\.|szbdyd\.com|:\d{4,5}\//i.test(String(u || ''));
+function fixBiliPlayurl(url, buf) {
+  if (!/api\.bilibili\.com\/(pgc|x)\/player\/.*playurl/i.test(url) || buf.length > 2e6) return buf;
+  try {
+    const j = JSON.parse(buf.toString('utf8'));
+    const r = j.result || j.data; if (!r) return buf;
+    let changed = false;
+    const fix = (o, uk, bk) => {
+      const main = o[uk], bak = o[bk];
+      if (!main || !Array.isArray(bak) || !isPcdn(main)) return;
+      const i = bak.findIndex((x) => x && !isPcdn(x)); if (i < 0) return;
+      o[uk] = bak[i]; bak.splice(i, 1); bak.push(main); changed = true;
+    };
+    (r.durl || []).forEach((d) => fix(d, 'url', 'backup_url'));
+    const dash = r.dash || {};
+    [...(dash.video || []), ...(dash.audio || [])].forEach((d) => {
+      fix(d, 'baseUrl', 'backupUrl'); fix(d, 'base_url', 'backup_url');
+    });
+    return changed ? Buffer.from(JSON.stringify(j)) : buf;
+  } catch { return buf; }
+}
+
 globalThis.req = (url, o = {}) => {
   let host = '';
   try { host = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return { content: '', headers: {} }; }
@@ -70,6 +99,7 @@ globalThis.req = (url, o = {}) => {
   if (RELAY && (relayHosts.get(host) || 0) > Date.now()) {
     const rr0 = viaRelay(url, method, H, body);
     if (rr0) {
+      rr0.body = fixBiliPlayurl(url, rr0.body);
       let c0;
       if (o.buffer === 2) c0 = rr0.body.toString('base64');
       else { let cs = sniff(rr0.body, rr0.headers['content-type']).toLowerCase(); if (cs === 'gb2312') cs = 'gbk'; try { c0 = new TextDecoder(cs).decode(rr0.body); } catch { c0 = rr0.body.toString('utf8'); } }
@@ -94,6 +124,11 @@ globalThis.req = (url, o = {}) => {
     const origOk = cr.status === 0 && code > 0 && code < 400;
     if (rr && (rr.status < 400 || !origOk)) { buf = rr.body; headers = rr.headers; if (!origOk) relayHosts.set(host, Date.now() + 600000); }
   }
+  if (RELAY && !relayWorthy && code > 0 && code < 400 && softGeo(buf)) {
+    const rr = viaRelay(url, method, H, body);
+    if (rr && rr.status < 400 && !softGeo(rr.body)) { buf = rr.body; headers = rr.headers; }
+  }
+  buf = fixBiliPlayurl(url, buf);
   let content;
   if (o.buffer === 2) content = buf.toString('base64');
   else {

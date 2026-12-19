@@ -406,7 +406,8 @@ export const api = {
       signal
     ),
   suggest: (kw: string, signal?: AbortSignal) => get<string[]>(`/suggest?kw=${encodeURIComponent(kw)}`, signal),
-  resolve: (url: string) => post<{ url: string; header: Record<string, string>; via: string; ok: boolean }>('/resolve', { url }),
+  // fresh：播放页「重试」用，后端先丢弃这个地址的解析/m3u8 缓存再重新解析
+  resolve: (url: string, fresh = false) => post<{ url: string; header: Record<string, string>; via: string; ok: boolean }>('/resolve', fresh ? { url, fresh: true } : { url }),
 
   // src = 点播源名称：同一部片不同点播源的文件分开存放、分开记录
   download: (
@@ -621,11 +622,12 @@ function withToken(u: string): string {
   return t ? `${u}&token=${encodeURIComponent(t)}` : u
 }
 
-export function proxied(rawUrl: string, auth?: string, vod = false): string {
+export function proxied(rawUrl: string, auth?: string, vod = false, bust = 0): string {
   // 本地下载文件：同源直出，不再经 /api/proxy
   if (rawUrl.startsWith('/api/dlfile/')) return withToken(rawUrl)
   // vod=1：点播，服务端可缓存主列表 m3u8（直播不带）
-  const u = `/api/proxy?url=${encodeURIComponent(rawUrl)}${vod ? '&vod=1' : ''}`
+  // bust：「重试」时加个一次性参数，绕开浏览器自己的 HTTP 缓存
+  const u = `/api/proxy?url=${encodeURIComponent(rawUrl)}${vod ? '&vod=1' : ''}${bust ? '&_r=' + bust : ''}`
   const withAuth = auth ? `${u}&auth=${encodeURIComponent(auth)}` : u
   // 视频分片由浏览器直接加载，无法带自定义头，令牌走 query（后端会透传到 m3u8 内部地址）
   return withToken(withAuth)

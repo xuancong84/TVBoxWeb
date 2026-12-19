@@ -99,6 +99,35 @@ def _guarded_request(self, method, url, *a, **kw):
     return r
 
 
+_SOFT_GEO = re.compile(r'-10403|所在地区不可|地区.{0,8}(不可|无法|限制|不支持)|not available in your (region|country)', re.I)
+
+
+def _soft_geo(r, stream=False):
+    # HTTP 200 但响应体是很小的地区限制提示（如 B 站 -10403）；只看 <4KB，视频数据不会命中
+    if stream:
+        return False
+    try:
+        if int(r.headers.get('Content-Length') or 0) > 4096:
+            return False
+    except ValueError:
+        pass
+    c = r.content
+    return 0 < len(c) < 4096 and bool(_SOFT_GEO.search(c.decode('utf-8', 'ignore')))
+
+
+_inner_guarded = _guarded_request
+
+
+def _guarded_request(self, method, url, *a, **kw):  # noqa: F811
+    r = _inner_guarded(self, method, url, *a, **kw)
+    if _RELAY and r.status_code < 400 and _soft_geo(r, kw.get('stream')):
+        kw.setdefault('timeout', 15)
+        rr = _relay(self, method, url, kw)
+        if rr is not None and rr.status_code < 400 and not _soft_geo(rr):
+            return rr
+    return r
+
+
 requests.Session.request = _guarded_request
 
 
