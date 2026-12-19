@@ -210,6 +210,7 @@ func Handler() *http.ServeMux {
 	mux.HandleFunc("/api/download/remove", hDownloadCtl)
 	mux.HandleFunc("/api/download/pause", hDownloadPause)
 	mux.HandleFunc("/api/download/resume", hDownloadPause)
+	mux.HandleFunc("/api/download/reorder", hDownloadReorder)
 	// 用源 id 换播放所需的 Basic Auth（列表接口的密码是掩码，不能直接用）
 	mux.HandleFunc("/api/webdav/auth", hWdAuth)
 	return mux

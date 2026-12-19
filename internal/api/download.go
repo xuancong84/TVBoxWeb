@@ -37,22 +37,24 @@ import (
 // 直链（mp4 等）整文件流式保存。任务串行执行，进度可在前端查看。
 
 type dlJob struct {
-	ID      string `json:"id"`
-	Vod     string `json:"vod"`
-	Src     string `json:"src,omitempty"`   // 点播源名称（同一部片不同源的文件分开存放）
-	Site    string `json:"site,omitempty"`  // 点播源 key
-	VodID   string `json:"vodId,omitempty"` // 影片在点播源里的 id（用于跳详情页）
-	Name    string `json:"name"`            // 集名
-	File    string `json:"file"`            // 完成后的文件路径
-	Status  string `json:"status"`          // queued/running/paused/done/error/canceled
-	Err     string `json:"err,omitempty"`
-	Done    int    `json:"done"`  // 已完成分片数（直链为 0）
-	Total   int    `json:"total"` // 总分片数（直链为 0）
-	Bytes   int64  `json:"bytes"`
-	Size    int64  `json:"size"` // 直链总大小，未知为 0
-	Updated int64  `json:"updated"`
-	Kind    string `json:"kind,omitempty"` // 空/"download"=下载；"convert"=转换为 mp4
-	Keep    bool   `json:"keep,omitempty"` // convert：转换后是否保留原始文件
+	ID      string   `json:"id"`
+	Vod     string   `json:"vod"`
+	Src     string   `json:"src,omitempty"`   // 点播源名称（同一部片不同源的文件分开存放）
+	Site    string   `json:"site,omitempty"`  // 点播源 key
+	VodID   string   `json:"vodId,omitempty"` // 影片在点播源里的 id（用于跳详情页）
+	Name    string   `json:"name"`            // 集名
+	File    string   `json:"file"`            // 完成后的文件路径
+	Status  string   `json:"status"`          // queued/running/paused/done/error/canceled
+	Err     string   `json:"err,omitempty"`
+	Done    int      `json:"done"`  // 已完成分片数（直链为 0）
+	Total   int      `json:"total"` // 总分片数（直链为 0）
+	Bytes   int64    `json:"bytes"`
+	Size    int64    `json:"size"` // 直链总大小，未知为 0
+	Updated int64    `json:"updated"`
+	Kind    string   `json:"kind,omitempty"` // 空/"download"=下载；"convert"=转换为 mp4
+	Keep    bool     `json:"keep,omitempty"` // convert：转换后是否保留原始文件
+	Pic     string   `json:"pic,omitempty"`  // 仅 /api/downloads 输出时填充
+	URLs    []string `json:"urls,omitempty"` // 仅 /api/downloads 输出时填充：在线播放用
 
 	urls   []string
 	pic    string
@@ -70,9 +72,17 @@ var dl = struct {
 }{queue: make(chan *dlJob, 4096)}
 
 func dlWorker() {
-	for j := range dl.queue {
+	// dl.queue 只当「有活干了」的信号：每次入队放一个令牌，真正取哪个任务看 seq 最小的排队中任务。
+	// 这样「从此集开始继续」可以只改 seq 就重排队列，不用动 channel。
+	for range dl.queue {
 		dl.mu.Lock()
-		if j.Status != "queued" {
+		var j *dlJob
+		for _, c := range dl.jobs {
+			if c.Status == "queued" && (j == nil || c.seq < j.seq) {
+				j = c
+			}
+		}
+		if j == nil {
 			dl.mu.Unlock()
 			continue
 		}
@@ -310,11 +320,18 @@ func hDownloads(w http.ResponseWriter, r *http.Request) {
 	dl.mu.Lock()
 	out := make([]dlJob, 0, len(dl.jobs))
 	for _, j := range dl.jobs {
-		out = append(out, *j)
+		c := *j
+		c.Pic, c.URLs = j.pic, j.urls
+		out = append(out, c)
 	}
 	dl.mu.Unlock()
 	sort.SliceStable(out, func(a, b int) bool { return out[a].seq < out[b].seq })
-	ok(w, map[string]any{"dir": sysconf.DownloadDir(), "jobs": out})
+	dir := sysconf.DownloadDir()
+	res := map[string]any{"dir": dir, "jobs": out}
+	if free, total, mount, err := diskFree(dir); err == nil {
+		res["disk"] = map[string]any{"free": free, "total": total, "path": mount}
+	}
+	ok(w, res)
 }
 
 // hDownloadCtl POST /api/download/cancel|remove {id}；clear=true 时清理已结束任务。
@@ -366,8 +383,9 @@ func hDownloadCtl(w http.ResponseWriter, r *http.Request) {
 // 暂停保留 .part 和断点；继续（对已暂停/失败的任务）重新排队，从断点接着下。
 func hDownloadPause(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ID  string `json:"id"`
-		All bool   `json:"all"`
+		ID  string   `json:"id"`
+		IDs []string `json:"ids"` // 按顺序处理：继续时就是入队顺序
+		All bool     `json:"all"`
 	}
 	if err := body(r, &req); err != nil {
 		fail(w, 400, "参数错误")
@@ -377,16 +395,43 @@ func hDownloadPause(w http.ResponseWriter, r *http.Request) {
 	resume := strings.HasSuffix(r.URL.Path, "/resume")
 	n := 0
 	dl.mu.Lock()
+	byID := map[string]*dlJob{}
 	for _, j := range dl.jobs {
-		if j.Kind == "convert" || !(req.All || req.ID == j.ID) {
+		byID[j.ID] = j
+	}
+	requeue := func(j *dlJob) {
+		dl.seq++
+		j.seq = dl.seq
+		if j.Status == "paused" || j.Status == "error" {
+			j.Status, j.Err = "queued", ""
+			j.Updated = time.Now().Unix()
+			dl.queue <- j
+		}
+		n++
+	}
+	if resume && len(req.IDs) > 0 {
+		// 指定顺序继续：排队中的也重排到队尾，正在下的不动
+		for _, id := range req.IDs {
+			if j := byID[id]; j != nil && j.Kind != "convert" && (j.Status == "paused" || j.Status == "error" || j.Status == "queued") {
+				requeue(j)
+			}
+		}
+		dlSaveLocked()
+		dl.mu.Unlock()
+		ok(w, map[string]any{"changed": n})
+		return
+	}
+	idset := map[string]bool{req.ID: req.ID != ""}
+	for _, id := range req.IDs {
+		idset[id] = true
+	}
+	for _, j := range dl.jobs {
+		if j.Kind == "convert" || !(req.All || idset[j.ID]) {
 			continue
 		}
 		if resume {
 			if j.Status == "paused" || j.Status == "error" {
-				j.Status, j.Err = "queued", ""
-				j.Updated = time.Now().Unix()
-				dl.queue <- j
-				n++
+				requeue(j)
 			}
 			continue
 		}
@@ -399,6 +444,35 @@ func hDownloadPause(w http.ResponseWriter, r *http.Request) {
 			if j.cancel != nil {
 				j.cancel()
 			}
+			n++
+		}
+	}
+	dlSaveLocked()
+	dl.mu.Unlock()
+	ok(w, map[string]any{"changed": n})
+}
+
+// hDownloadReorder POST /api/download/reorder {ids}：把排队中的任务按 ids 的顺序重排到队尾，
+// 不改变任何任务的状态（正在下载的不动，暂停的仍是暂停）。
+func hDownloadReorder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := body(r, &req); err != nil {
+		fail(w, 400, "参数错误")
+		return
+	}
+	dlEnsure()
+	byID := map[string]*dlJob{}
+	dl.mu.Lock()
+	for _, j := range dl.jobs {
+		byID[j.ID] = j
+	}
+	n := 0
+	for _, id := range req.IDs {
+		if j := byID[id]; j != nil && j.Status == "queued" {
+			dl.seq++
+			j.seq = dl.seq
 			n++
 		}
 	}

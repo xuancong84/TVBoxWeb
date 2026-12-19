@@ -61,6 +61,8 @@ const SEEK_STEP = 10000
 const ownFullPath = route.fullPath
 // 这一集已下载的本地地址（空 = 没有）；preferLocal=true 时优先播本地，用户在「选择线路」里选了在线线路则为 false
 const localUrl = ref('')
+// 本地已下载文件大小：分片拼接文件（.ts/.fmp4）与成品/转换后的 MP4 等，分别显示在编码信息里
+const localSizes = ref<{ parts: number; video: number; videoExt: string }>({ parts: 0, video: 0, videoExt: '' })
 const preferLocal = ref(true)
 const rawUrl0 = (route.query.url as string) || ''
 const siteKey = (route.query.site as string) || ''
@@ -68,6 +70,10 @@ const vodId = (route.query.id as string) || ''
 const vodName = (route.query.name as string) || (route.query.vodTitle as string) || ''
 const vodPic = (route.query.pic as string) || ''
 const vodSiteName = (route.query.siteName as string) || ''
+// 从「下载」页播放：有站源信息（site+id）就记到该影片的正常历史里（继续观看点进去是详情页）；
+// 旧版下载没有元数据，记成 siteKey='download'、vodId=片名，继续观看点击后回到下载页。
+const histSite = route.query.from === 'downloads' && (!siteKey || siteKey === 'direct' || !vodId) ? 'download' : siteKey
+const histId = histSite === 'download' ? vodName : vodId
 // 画中画「返回标签页」把人带回播放页时，会在 URL 里加这个标记（见
 // onBeforeUnmount 的 restore 分支）：这种情况下「返回」按钮不能再简单地
 // router.back() 一步——用户很可能在画中画后台播着的时候去别的好几个页面
@@ -551,8 +557,12 @@ const codecInfoRows = computed(() => {
     const s = Math.floor(v % 60)
     return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
   }
+  const fmtSz = (n: number) => (n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB')
+  const ls = localUrl.value ? localSizes.value : { parts: 0, video: 0, videoExt: '' }
   return [
     { label: '播放方式', value: c.via },
+    { label: '已下载大小（M3U8 分片）', value: ls.parts ? fmtSz(ls.parts) : '' },
+    { label: `已下载大小（${ls.videoExt || 'MP4'}）`, value: ls.video ? fmtSz(ls.video) : '' },
     { label: '容器/解封装', value: c.container },
     { label: '类型', value: c.isLive ? '直播' : '点播' },
     { label: '分辨率', value: c.width && c.height ? `${c.width} × ${c.height}` : '' },
@@ -994,6 +1004,21 @@ async function resolveUrl(skipLiveProbe = false) {
       localUrl.value = (await api.downloadLocal(vodName, player.current.name, vodSiteName || siteKey)).url || ''
     } catch {
       /* 查询失败就照常走网络 */
+    }
+    localSizes.value = { parts: 0, video: 0, videoExt: '' }
+    if (localUrl.value) {
+      const cur = player.current.name, v = vodName, sr = vodSiteName || siteKey
+      api.downloadItems().then((r) => {
+        const it = r.items.find((x) => x.vod === v && x.name === cur && (x.src || '') === (sr || x.src || ''))
+          || r.items.find((x) => x.vod === v && x.name === cur)
+        if (!it || player.current?.name !== cur) return
+        let parts = 0, video = 0, videoExt = ''
+        for (const f of it.files) {
+          if (f.ext === '.ts' || f.ext === '.fmp4') parts += f.size
+          else if (f.ext !== '.jm3u8') { video += f.size; videoExt = f.ext.slice(1).toUpperCase() }
+        }
+        localSizes.value = { parts, video, videoExt }
+      }).catch(() => {})
     }
     if (localUrl.value && preferLocal.value) {
       finalUrl = localUrl.value
@@ -2622,12 +2647,12 @@ function savePos() {
       .catch(() => {})
     return
   }
-  if (!siteKey || !vodId) return
+  if (!histSite || !histId || !vodName) return
   api
     .updateHistoryPos({
-      siteKey,
+      siteKey: histSite,
       siteName: vodSiteName,
-      vodId,
+      vodId: histId,
       name: vodName,
       pic: vodPic,
       epName: player.current?.name || '',
@@ -2672,12 +2697,12 @@ function savePosBeacon() {
       time: Date.now()
     }
   } else {
-    if (!siteKey || !vodId) return
+    if (!histSite || !histId || !vodName) return
     path = '/api/history/pos'
     body = {
-      siteKey,
+      siteKey: histSite,
       siteName: vodSiteName,
-      vodId,
+      vodId: histId,
       name: vodName,
       pic: vodPic,
       epName: player.current?.name || '',

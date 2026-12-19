@@ -87,7 +87,7 @@ function progressOf(h: HistItem): number {
 // 前者不做判定，后者所有点播历史都算失效。混用会导致「没有站源时全都不标记」。
 const liveSiteKeys = ref<Set<string> | null>(null)
 function isDead(h: HistItem): boolean {
-  if (h.siteKey === 'webdav') return false
+  if (h.siteKey === 'webdav' || h.siteKey === 'download') return false
   if (!liveSiteKeys.value) return false
   return !liveSiteKeys.value.has(h.siteKey)
 }
@@ -96,6 +96,10 @@ function isDead(h: HistItem): boolean {
 const switchingKey = ref('')
 
 function open(h: HistItem) {
+  if (h.siteKey === 'download') {
+    router.push({ name: 'downloads' })
+    return
+  }
   // 网盘记录没有详情页，交给网盘页续播
   if (h.siteKey === 'webdav') {
     router.push({ name: 'webdav', query: { continue: h.vodId } })

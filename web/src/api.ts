@@ -433,12 +433,15 @@ export const api = {
     post<{ status: Record<string, { cached: boolean; height?: number }> }>('/m3u8cache/status', { urls }),
   m3u8CacheDrop: (url: string) => post<{ ok: boolean }>('/m3u8cache/drop', { url }),
   m3u8CacheDropMany: (urls: string[]) => post<{ ok: boolean; dropped: number }>('/m3u8cache/drop', { urls }),
-  downloads: () => get<{ dir: string; jobs: DownloadJob[] }>('/downloads'),
+  downloads: () => get<{ dir: string; jobs: DownloadJob[]; disk?: { free: number; total: number; path: string } }>('/downloads'),
   downloadCancel: (id: string) => post('/download/cancel', { id }),
   downloadRemove: (id: string, clear = false) => post('/download/remove', { id, clear }),
   // 暂停保留已下载部分；继续从断点接着下（后端重启后未完成的任务也在，状态为已暂停）
-  downloadPause: (id: string, all = false) => post('/download/pause', { id, all }),
-  downloadResume: (id: string, all = false) => post('/download/resume', { id, all }),
+  downloadPause: (id: string, all = false, ids?: string[]) => post('/download/pause', { id, all, ids }),
+  // ids 按顺序给出时：继续就按这个顺序入队（排队中的也重排）
+  // 只重排排队中任务的顺序（按 ids），不改变状态
+  downloadReorder: (ids: string[]) => post('/download/reorder', { ids }),
+  downloadResume: (id: string, all = false, ids?: string[]) => post('/download/resume', { id, all, ids }),
 
   history: () => histRoute('vod', 'list', null, () => get<HistItem[]>('/history')),
   updateHistoryPos: (h: HistItem) => histRoute('vod', 'update', h, () => post('/history/pos', h)),

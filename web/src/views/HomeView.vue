@@ -93,7 +93,7 @@ function goCat(tid: string) {
 const liveSiteKeys = ref<Set<string> | null>(null)
 /** 该条历史是否还能播（源站仍在配置里）。网盘记录永远算有效。 */
 function isDeadHist(h: HistItem): boolean {
-  if (h.siteKey === 'webdav') return false
+  if (h.siteKey === 'webdav' || h.siteKey === 'download') return false
   if (!liveSiteKeys.value) return false // 还没拿到站点列表，先不误判
   return !liveSiteKeys.value.has(h.siteKey)
 }
@@ -221,6 +221,11 @@ function continueVods(): Vod[] {
 const switchingKey = ref('')
 
 function openHistory(h: HistItem) {
+  // 旧版下载（没有元数据）的播放记录：没有详情页，回到下载页
+  if (h.siteKey === 'download') {
+    router.push({ name: 'downloads' })
+    return
+  }
   // 网盘记录没有点播详情页，直接交给网盘页的续播流程：
   // WebdavView 支持 ?continue=<srcId>:<vodName> 自动续播。
   if (h.siteKey === 'webdav') {
@@ -243,6 +248,7 @@ function openHistory(h: HistItem) {
 // 真实 <a href>：中键/ctrl/cmd+点击让浏览器原生在新标签页打开，跟
 // openHistory 的目标路由保持一致（VodCard.href 同样的理由）。
 function historyHref(h: HistItem): string {
+  if (h.siteKey === 'download') return router.resolve({ name: 'downloads' }).href
   if (h.siteKey === 'webdav') {
     return router.resolve({ name: 'webdav', query: { continue: h.vodId } }).href
   }

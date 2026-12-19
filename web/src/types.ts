@@ -333,4 +333,7 @@ export interface DownloadJob {
   updated: number
   kind?: 'download' | 'convert'
   keep?: boolean
+  pic?: string
+  vodId?: string
+  urls?: string[] // 在线播放地址（未下载完的集在线播时用）
 }
